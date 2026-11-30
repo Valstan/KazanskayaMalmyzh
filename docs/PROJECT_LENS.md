@@ -44,7 +44,7 @@
 | `/gallery` | `gallery/page.tsx` | Фотолетопись | `Gallery` + `Media` |
 | `/news`, `/news/[slug]` | `news/` | Новостная лента и заметка. **Пункт `/news` скрыт из меню**, пока лента пуста | `Posts` |
 | `/years`, `/years/[year]` | `years/` | Летопись годов 2017–2025: темы, фото, абзацы | `lib/years.ts` + `Media` |
-| `/history` | `history/page.tsx` | История ярмарки (текст) | `Pages` |
+| `/history` | `history/page.tsx` | История ярмарки (текст) | текст в странице, картинка — `public/decor/` |
 | `/privacy` | `privacy/page.tsx` | Уведомление об обработке данных, счётчики, способы отказа | — |
 | `/profile` | `profile/page.tsx` | Профиль жителя: вход через ЕСА, факты о себе, удаление профиля | `Visitors`, `VisitorFacts` |
 | `/istochniki-foto` | `istochniki-foto/page.tsx` | Источники фотографий (Commons + фотоархив оргкомитета) | `lib/imageCredits.ts`, `lib/galleryPhotos.ts` |
@@ -68,6 +68,9 @@
 
 - **Коллекции (9):** `Pages`, `Events`, `Gallery`, `Posts`, `Media`, `Users`, `Visitors`,
   `VisitorFacts`, `Subscribers`. Реестр — `web/src/collections/`.
+  **Пустая не значит ненужная:** коллекция `pages` живёт (админка, БД, миграции), но публичный
+  маршрут её **не читает** — `/history` держит текст в коде страницы. Это не ошибка, но и не
+  источник данных: искать историю в Payload нельзя.
 - **Глобал (1):** `FestivalMap` — площадки и точки карты (`web/src/globals/`).
 - **Поля:** `web/src/fields/slug.ts`.
 - **Права доступа (8 правил, 9 файлов вместе с тестом):** `web/src/access/` — `adminOnly`, `adminOrEditor`, `adminOrSelf`,
@@ -93,7 +96,7 @@
 | `seo.ts`, `sitemap.ts`, `safeRevalidate.ts` | Метаданные, карта сайта, безопасная ревалидация |
 | `imageCredits.ts`, `galleryPhotos.ts` | Реестры фото: Commons и фотоархив оргкомитета |
 | `useNow.ts` | Часы на клиенте (обратный отсчёт, live-режим) |
-| `auth/` | `oidc.ts` (проверка `id_token` по JWKS), `session.ts` (транзакционная cookie), `env.ts` (`ensureSecret`), `vault.ts` (чтение секрета из комнаты КАРМАНА) |
+| `auth/` | `oidc.ts` (проверка `id_token` по JWKS), `session.ts` (транзакционная cookie), `vault.ts` (`ensureSecret` — чтение секрета из комнаты КАРМАНА), `env.ts` (`esaEnv` — конфиг клиента ЕСА в рантайме) |
 
 ### Слой 5. Инфраструктура
 
@@ -139,7 +142,7 @@
    из проверенного `id_token`. Код, читающий `sub`, обязан идти через `lib/auth/oidc.ts`, а не через
    заголовок, которому поверил.
 4. **Секрет из комнаты — в рантайм.** `client_secret` ЕСА лежит в комнате КАРМАНА, сайт тянет его
-   сам (`lib/auth/env.ts` → `vault.ts`); в env-файле юнита его нет.
+   сам (`lib/auth/env.ts` → `ensureSecret` в `lib/auth/vault.ts`); в env-файле юнита его нет.
 
 ---
 
