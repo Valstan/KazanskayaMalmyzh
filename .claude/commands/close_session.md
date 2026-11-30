@@ -57,9 +57,21 @@ git add docs/
 git commit -F <scratchpad>/msg.txt
 git push -u origin docs/handoff-<slug>
 gh pr create --title "docs: handoff" --body-file <scratchpad>/pr-body.md
-gh pr merge --squash --delete-branch
+gh pr merge --squash
 git checkout main && git pull --ff-only
+# Ветку сносим САМИ, после мержа: git branch -d docs/handoff-<slug>
+# (или git push origin --delete). Ниже — почему не «--delete-branch».
 ```
+
+**Почему без `--delete-branch`.** Флаг сносит **локальную** ветку вместе с удалённой, а локальная
+ветка — это то, на чём стоит рабочая папка агента (ADR-0011: параллельные пишущие агенты работают
+в отдельном `git worktree` или в своём клоне). Ветка удаляется из-под папки — и папка перестаёт
+видеть git: `git status` показывает «No commits yet» и весь проект как новые файлы (HEAD → `0000000`).
+Проверено на стенде: `git update-ref -d refs/heads/<ветка>` даёт ровно это состояние, а `git branch -d`
+на ветке, занятой worktree, git отказывается удалять (это защита git, а не наша договорённость —
+на неё опираться нельзя). Поэтому: мёржим **без** флага, а ветку сносим сами и только после того,
+как рабочая папка с неё сошла. ADR-0002 при этом не меняется — ветка + PR + гейты, решение за
+человеком.
 
 ## Шаг 7. Sync-гейт (жёсткий)
 
