@@ -18,6 +18,7 @@ import {
   sealSession,
   sessionFromClaims,
 } from '../../../../../lib/auth/session'
+import { touchVisitor } from '../../../../../lib/profile'
 import { SITE_URL } from '../../../../../lib/site'
 
 // GET /api/auth/esa/callback — возврат из ЕСА.
@@ -72,28 +73,19 @@ export async function GET(req: NextRequest): Promise<Response> {
     // Запись посетителя: создаём при первом входе, дальше только «последний
     // вход». Имя из ЕСА НЕ переносим — «как вас показывать» посетитель
     // пишет сам (см. `collections/Visitors.ts`), это разные вещи.
-    const found = await payload.find({
-      collection: 'visitors',
-      where: { esaSub: { equals: claims.sub } },
-      limit: 1,
-      overrideAccess: true,
-    })
-    const visitor = found.docs[0] as { id: string | number } | undefined
-    const now = new Date().toISOString()
-    if (visitor) {
-      await payload.update({
-        collection: 'visitors',
-        id: visitor.id,
-        data: { lastSeenAt: now },
-        overrideAccess: true,
-      })
-    } else {
-      await payload.create({
-        collection: 'visitors',
-        data: { esaSub: claims.sub, lastSeenAt: now },
-        overrideAccess: true,
-      })
-    }
+    //
+    // Гонку двух параллельных входов (двойной клик, две вкладки) снимает
+    // `touchVisitor`: уникальный индекс на `esaSub` отверг бы вторую вставку,
+    // и вход честного человека заканчивался бы «auth=failed».
+    await touchVisitor(
+      {
+        find: (args) => payload.find(args),
+        create: (args) => payload.create(args),
+        update: (args) => payload.update(args),
+      },
+      claims.sub,
+      new Date().toISOString(),
+    )
 
     const session = sessionFromClaims(claims, Math.floor(Date.now() / 1000))
     const res = NextResponse.redirect(new URL(tx.next ?? '/profile', SITE_URL), 302)

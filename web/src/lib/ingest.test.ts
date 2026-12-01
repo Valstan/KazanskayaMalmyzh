@@ -5,6 +5,7 @@ import {
   buildPostData,
   findExistingPost,
   isPublished,
+  normalizeDate,
   normalizeRubric,
   normalizeVideos,
   secretMatches,
@@ -51,6 +52,41 @@ describe('даты: публикуем датой оригинала', () => {
   const date = '2026-07-31T09:20:00.000Z'
   it('без publishedAt подставляется дата новости, а не «сейчас»', () => {
     expect(buildPostData({ ...base, publish: true, date }).publishedAt).toBe(date)
+  })
+})
+
+// ⚠️ Даты из тела запроса шли в коллекцию как есть: `vkPostId`, `sourceUrl` и
+// `title` приёмник проверял, а `date`/`publishedAt` — нет. Мусорная дата
+// доходила до поля типа `date`, проверка поля её отвергала — и весь приём
+// падал с 500 без внятного ответа конвейеру.
+
+describe('даты: принимаем только то, что разбирается как дата', () => {
+  it('разбираемая дата проходит и НЕ переписывается', () => {
+    expect(normalizeDate('2026-07-31T09:20:00.000Z')).toBe('2026-07-31T09:20:00.000Z')
+    // Дата без времени остаётся датой: переписывание сдвинуло бы её на сутки
+    // при разборе по часовому поясу.
+    expect(normalizeDate('2026-07-31')).toBe('2026-07-31')
+  })
+
+  it('неразбираемая дата отвергается', () => {
+    expect(normalizeDate('вчера')).toBeUndefined()
+    expect(normalizeDate('2026-13-45')).toBeUndefined()
+    expect(normalizeDate('')).toBeUndefined()
+    expect(normalizeDate('   ')).toBeUndefined()
+    expect(normalizeDate(null)).toBeUndefined()
+    expect(normalizeDate(42)).toBeUndefined()
+  })
+
+  it('в запись поста не попадает дата, которую не разобрали', () => {
+    const data = buildPostData({ ...base, publish: true, date: 'вчера', publishedAt: 'позавчера' })
+    expect(data.date).toBeUndefined()
+    expect(data.publishedAt).toBeUndefined()
+  })
+
+  it('битая publishedAt не мешает взять дату новости', () => {
+    const date = '2026-07-31T09:20:00.000Z'
+    const data = buildPostData({ ...base, publish: true, date, publishedAt: 'когда-нибудь' })
+    expect(data.publishedAt).toBe(date)
   })
 })
 

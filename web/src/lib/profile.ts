@@ -171,3 +171,122 @@ export const deleteProfile = async (payload: Payload, esaSub: string): Promise<v
     })
   }
 }
+
+// ── Ответ «удалить профиль» ────────────────────────────────────────────────
+
+export type DeleteProfileOutcome =
+  | { deleted: true }
+  | { deleted: false; error: string }
+
+/**
+ * Что делать по ответу маршрута удаления профиля.
+ *
+ * ⚠️ Ответ сервера раньше вообще не проверялся: клиент ждал `fetch` и уводил
+ * человека на главную в `finally` — то есть и при 401, и при 500 страница
+ * выглядела как «профиль удалён», хотя данные оставались на месте. Обещание
+ * страницы («удаляются все указанные данные и запись о посещении») должно
+ * выполняться, а не просто показываться.
+ */
+export const deleteProfileOutcome = (status: number): DeleteProfileOutcome =>
+  status >= 200 && status < 300
+    ? { deleted: true }
+    : {
+        deleted: false,
+        error:
+          status === 401
+            ? 'Сессия закончилась — войдите заново, и профиль удалится.'
+            : 'Не получилось удалить профиль — попробуйте ещё раз.',
+      }
+
+// ── Запись посетителя при входе ─────────────────────────────────────────────
+
+export type VisitorRow = { id: string | number }
+
+/**
+ * Минимум от payload, который нужен этой логике: так её можно проверить тестом
+ * без БД (как `SubscriberFinder` в `lib/notify.ts`).
+ */
+export type VisitorStore = {
+  find: (args: {
+    collection: 'visitors'
+    where: { esaSub: { equals: string } }
+    limit: number
+    overrideAccess: true
+  }) => Promise<{ docs: VisitorRow[] }>
+  create: (args: {
+    collection: 'visitors'
+    data: { esaSub: string; lastSeenAt: string }
+    overrideAccess: true
+  }) => Promise<{ id: string | number }>
+  update: (args: {
+    collection: 'visitors'
+    id: string | number
+    data: { lastSeenAt: string }
+    overrideAccess: true
+  }) => Promise<unknown>
+}
+
+const findVisitor = async (
+  store: VisitorStore,
+  esaSub: string,
+): Promise<VisitorRow | undefined> => {
+  const found = await store.find({
+    collection: 'visitors',
+    where: { esaSub: { equals: esaSub } },
+    limit: 1,
+    overrideAccess: true,
+  })
+  return found.docs[0]
+}
+
+/**
+ * Запись посетителя: создать при первом входе, дальше — обновить «последний
+ * вход».
+ *
+ * ⚠️ ГОНКА. Идентификатор `esaSub` уникален (`collections/Visitors.ts`:
+ * `unique: true`), а запись создаёт сервер в момент обмена кода на токен. Два
+ * параллельных входа одного жителя (двойной клик, две вкладки, повтор запроса)
+ * оба не находят строку и оба вставляют свою: вторая вставка отвергается
+ * уникальным индексом. Раньше эта ошибка уходила наружу — то есть вход
+ * «честного человека» заканчивался редиректом `/profile?auth=failed`, хотя
+ * токен был верный.
+ *
+ * Отказ по уникальному индексу — это «уже есть», а не поломка: тот же приём
+ * уже применён в приёмнике подписки (`app/api/notify/subscribe/route.ts`).
+ * Поэтому при отказе перечитываем строку и обновляем её. Если строки нет,
+ * отказ не про уникальный индекс (упала база) — отдаём его наружу, молчать
+ * нельзя.
+ */
+export const touchVisitor = async (
+  store: VisitorStore,
+  esaSub: string,
+  lastSeenAt: string,
+): Promise<void> => {
+  const visitor = await findVisitor(store, esaSub)
+  if (visitor) {
+    await store.update({
+      collection: 'visitors',
+      id: visitor.id,
+      data: { lastSeenAt },
+      overrideAccess: true,
+    })
+    return
+  }
+
+  try {
+    await store.create({
+      collection: 'visitors',
+      data: { esaSub, lastSeenAt },
+      overrideAccess: true,
+    })
+  } catch (err) {
+    const raced = await findVisitor(store, esaSub).catch(() => undefined)
+    if (!raced) throw err
+    await store.update({
+      collection: 'visitors',
+      id: raced.id,
+      data: { lastSeenAt },
+      overrideAccess: true,
+    })
+  }
+}

@@ -6,6 +6,7 @@ import {
   buildPostData,
   findExistingPost,
   isPublished,
+  normalizeDate,
   normalizeRubric,
   normalizeVideos,
   secretMatches,
@@ -104,6 +105,14 @@ export async function POST(request: Request): Promise<NextResponse> {
   const videos = normalizeVideos(body.videos, warnings)
   const rubric = normalizeRubric(body.rubric, warnings)
 
+  // Даты проверяем здесь, а не в коллекции: неразбираемая дата в поле типа
+  // `date` роняла всю запись (500 конвейеру), вместо того чтобы сказать «эту
+  // дату не взяли, пост принят без неё».
+  const date = normalizeDate(body.date)
+  const publishedAt = normalizeDate(body.publishedAt)
+  if (body.date && !date) warnings.push('date ignored: unparsable value')
+  if (body.publishedAt && !publishedAt) warnings.push('publishedAt ignored: unparsable value')
+
   const existingPost = await findExistingPost(payload, vkPostId)
 
   if (existingPost && isPublished(existingPost)) {
@@ -125,6 +134,12 @@ export async function POST(request: Request): Promise<NextResponse> {
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       const mime = response.headers.get('content-type')?.split(';')[0]?.trim() || 'image/jpeg'
       if (!mime.startsWith('image/')) throw new Error(`not an image: ${mime}`)
+      // Размер проверяем ДО скачивания: иначе тело уже лежит в памяти, и
+      // ограничение в 15 МБ не защищает процесс от файла в сотни мегабайт.
+      const declared = Number(response.headers.get('content-length') ?? '')
+      if (Number.isFinite(declared) && declared > MAX_IMAGE_BYTES) {
+        throw new Error(`too large: ${declared} bytes`)
+      }
       const data = Buffer.from(await response.arrayBuffer())
       if (data.length > MAX_IMAGE_BYTES) throw new Error(`too large: ${data.length} bytes`)
       const media = await payload.create({
@@ -152,8 +167,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     videos,
     mediaIds,
     rubric,
-    date: body.date,
-    publishedAt: body.publishedAt,
+    date,
+    publishedAt,
   })
 
   if (existingPost) {

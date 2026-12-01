@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { getPayload } from 'payload'
 
 import config from '@payload-config'
-import { festivalJsonLd, programFaqJsonLd } from '../../../lib/seo'
+import { festivalJsonLd, programFaq, programFaqJsonLd } from '../../../lib/seo'
 import { FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_NOTE } from '../../../lib/site'
 import { Hero, Figure } from '../_components/Hero'
 import { CancelPlate } from '../_components/CancelNotice'
@@ -131,35 +131,32 @@ export default async function ProgramPage() {
         </section>
 
         {/* Видимый дубль FAQ-разметки (#051): Google требует, чтобы ответы FAQPage
-            были на странице, а не только в JSON-LD. <details> — контент в DOM. */}
+            были на странице, а не только в JSON-LD. <details> — контент в DOM.
+            Список вопросов и ответов — один (`lib/seo.ts`), поэтому видимый блок и
+            разметка не могут разойтись; раньше они расходились по правилу отмены
+            праздника (в FAQ оставалось обещание бесплатного входа). */}
         <section className="section section--tight">
           <h2>Частые вопросы</h2>
           <div className="faq">
-            <details className="faq__item" open>
-              <summary>Состоится ли праздник 25 июля 2026?</summary>
-              <p className="faq__answer">
-                {FEST_CANCELLED
-                  ? `${FEST_CANCEL_LEAD} ${FEST_CANCEL_NOTE}`
-                  : 'Да: суббота 25 июля 2026, с 9 утра — до утра воскресенья.'}
-              </p>
-            </details>
-            <details className="faq__item">
-              <summary>Вход платный?</summary>
-              <p className="faq__answer">Нет, все площадки праздника — со свободным входом.</p>
-            </details>
-            <details className="faq__item">
-              <summary>Можно ли на машине в центр?</summary>
-              <p className="faq__answer">
-                Центр города в день праздника перекрыт для автотранспорта — планируйте дорогу и парковку заранее.
-              </p>
-            </details>
-            <details className="faq__item">
-              <summary>Как участвовать в карнавале или торговле?</summary>
-              <p className="faq__answer">
-                Оргкомитет: карнавал и ремесленники — <a href="tel:+78334722228">(83347) 2‑22‑28</a>,
-                торговля — <a href="tel:+78334722883">(83347) 2‑28‑83</a>.
-              </p>
-            </details>
+            {programFaq.map((item, index) => (
+              <details className="faq__item" key={item.question} open={index === 0}>
+                <summary>{item.question}</summary>
+                <p className="faq__answer">
+                  {item.answer.map((chunk) =>
+                    'text' in chunk ? (
+                      chunk.text
+                    ) : (
+                      <a
+                        key={chunk.phone.tel}
+                        href={`tel:${chunk.phone.tel}`}
+                      >
+                        {chunk.phone.label}
+                      </a>
+                    ),
+                  )}
+                </p>
+              </details>
+            ))}
           </div>
         </section>
       </div>
