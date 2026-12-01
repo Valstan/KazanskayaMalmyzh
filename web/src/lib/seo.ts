@@ -6,7 +6,28 @@ import { SITE_URL, FEST_DATE_ISO, FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_
 
 // Праздник идёт с 9 утра субботы до утра воскресенья (МСК).
 const FEST_START = `${FEST_DATE_ISO}T09:00:00+03:00`
-const FEST_END = '2026-07-26T06:00:00+03:00'
+
+// Следующий день по ISO-дате. Считаем в UTC, чтобы часовой пояс машины не
+// сдвинул день на единицу.
+const nextDay = (iso: string): string => {
+  const d = new Date(`${iso}T00:00:00Z`)
+  if (Number.isNaN(d.getTime())) return iso
+  d.setUTCDate(d.getUTCDate() + 1)
+  return d.toISOString().slice(0, 10)
+}
+
+// ⚠️ Конец праздника — ТОЖЕ от даты, а не литералом.
+//
+// Раньше начало считалось от `FEST_DATE_ISO`, а конец был написан руками
+// ('2026-07-26T06:00:00+03:00'). Две копии одного факта разъезжаются при
+// первой же смене даты: возврат праздника (правка `FEST_DATE_ISO`, см.
+// `AGENTS.md` §Режим сайта) увёл бы начало на новую дату, а конец остался бы в
+// 2026 году. В JSON-LD получалось событие, у которого `endDate` РАНЬШЕ
+// `startDate` — а это ровно то, что проверяет `seo.test.ts`.
+//
+// Конец = следующий день в 6 утра: праздник идёт с 9 утра субботы до утра
+// воскресенья. Значение не изменилось — дата праздника прежняя.
+const FEST_END = `${nextDay(FEST_DATE_ISO)}T06:00:00+03:00`
 
 const PLACE = {
   '@type': 'Place',
@@ -49,10 +70,17 @@ export function festivalJsonLd(subEvents: FestivalSubEvent[] = []) {
     image: [`${SITE_URL}/decor/afisha-2026.jpg`, `${SITE_URL}/decor/logo.png`],
     description: FEST_CANCELLED ? `${FEST_CANCEL_LEAD} ${FEST_CANCEL_NOTE} ${DESCRIPTION}` : DESCRIPTION,
     url: SITE_URL,
-    isAccessibleForFree: true,
+    // «Бесплатный вход» — это то же самое утверждение, что и `offers` с ценой
+    // 0. На несостоявшемся празднике оба противоречат: праздника нет, а мы
+    // обещаем и бесплатный вход, и отсутствие `offers`. Правило одно —
+    // «на несостоявшемся празднике обещаний о цене нет» — и применяется к
+    // обоим полям сразу. Раньше оно действовало только на `offers`, а
+    // `isAccessibleForFree` оставалось в разметке отменённого праздника:
+    // то же самое обещание, сказанное другими словами.
     ...(FEST_CANCELLED
       ? {}
       : {
+          isAccessibleForFree: true,
           offers: {
             '@type': 'Offer',
             price: 0,

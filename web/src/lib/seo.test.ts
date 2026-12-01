@@ -3,12 +3,17 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import type { FestivalSubEvent } from './seo'
 
 // Каждый тест берёт модуль заново: festivalJsonLd читает FEST_CANCELLED на уровне
-// модуля, поэтому подменять флаг можно только до импорта.
-async function loadSeo(cancelled: boolean) {
+// модуля, поэтому подменять флаг можно только до импорта. Дата праздника
+// подменяется там же — из неё считается конец праздника.
+async function loadSeo(cancelled: boolean, festDateIso?: string) {
   vi.resetModules()
   vi.doMock('./site', async () => {
     const actual = await vi.importActual<typeof import('./site')>('./site')
-    return { ...actual, FEST_CANCELLED: cancelled }
+    return {
+      ...actual,
+      FEST_CANCELLED: cancelled,
+      ...(festDateIso ? { FEST_DATE_ISO: festDateIso } : {}),
+    }
   })
   return import('./seo')
 }
@@ -43,6 +48,24 @@ describe('festivalJsonLd — сцепка статуса праздника', ()
     const ld = festivalJsonLd() as { eventStatus: string; offers?: unknown }
 
     expect('offers' in ld).toBe(ld.eventStatus === SCHEDULED)
+  })
+
+  it('бесплатный вход на несостоявшемся празднике — тоже не обещаем', async () => {
+    // `isAccessibleForFree` — то же утверждение о цене, что и `offers` с ценой
+    // 0. Правило «на отменённом празднике обещаний о цене нет» должно действовать
+    // на оба поля: раньше оно действовало только на `offers`.
+    const { festivalJsonLd } = await loadSeo(true)
+    const ld = festivalJsonLd() as { eventStatus: string; offers?: unknown; isAccessibleForFree?: unknown }
+
+    expect('offers' in ld).toBe(false)
+    expect('isAccessibleForFree' in ld).toBe(false)
+  })
+
+  it('при празднике в силе обещание бесплатного входа на месте', async () => {
+    const { festivalJsonLd } = await loadSeo(false)
+    const ld = festivalJsonLd() as { isAccessibleForFree?: unknown }
+
+    expect(ld.isAccessibleForFree).toBe(true)
   })
 
   it('при отмене описание начинается с сообщения об отмене', async () => {
@@ -83,6 +106,29 @@ describe('festivalJsonLd — структура', () => {
     const withoutVenue = ld.subEvent.find((s) => s.name === 'Карнавальное шествие')!
     expect(withVenue.location.name).toBe('Городской парк, г. Малмыж')
     expect(withoutVenue.location.name).toBe('г. Малмыж')
+  })
+
+  // ⚠️ Начало праздника считается от `FEST_DATE_ISO`, а конец раньше был
+  // написан руками. Две копии одного факта: при возврате праздника (правка
+  // `FEST_DATE_ISO`, см. `AGENTS.md` §Режим сайта) начало уезжало на новую
+  // дату, а конец оставался в 2026 году — и в JSON-LD получалось событие,
+  // у которого конец РАНЬШЕ начала.
+  it('конец праздника считается от той же даты, что и начало', async () => {
+    const { festivalJsonLd } = await loadSeo(true, '2027-08-07')
+    const ld = festivalJsonLd() as { startDate: string; endDate: string }
+
+    expect(ld.startDate).toBe('2027-08-07T09:00:00+03:00')
+    // Праздник идёт до утра воскресенья — конец = следующий день, 6 утра.
+    expect(ld.endDate).toBe('2027-08-08T06:00:00+03:00')
+    expect(new Date(ld.endDate).getTime()).toBeGreaterThan(new Date(ld.startDate).getTime())
+  })
+
+  it('при текущей дате праздника конец прежний — 6 утра воскресенья', async () => {
+    const { festivalJsonLd } = await loadSeo(true)
+    const ld = festivalJsonLd() as { startDate: string; endDate: string }
+
+    expect(ld.startDate).toBe('2026-07-25T09:00:00+03:00')
+    expect(ld.endDate).toBe('2026-07-26T06:00:00+03:00')
   })
 })
 

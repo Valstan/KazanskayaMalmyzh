@@ -96,6 +96,41 @@ describe.skipIf(!DB)('против настоящей БД', () => {
       expect(facts[0]!.value).toBe('none')
     }, 30_000)
 
+    it('дубли от гонки сводятся к одной строке', async () => {
+      // У `visitor-facts` нет уникального ограничения на пару (`esaSub`,
+      // `factKey`) — в отличие от `visitors.esaSub`, где `unique: true` стоит.
+      // Два одновременных запроса одного факта поэтому оставляют две строки.
+      // Проверяем, что код это чинит: и чтение, и следующая запись.
+      await payload.create({
+        collection: 'visitor-facts',
+        data: { esaSub: SUB, factKey: 'benefit_category', value: 'veteran', source: 'self' },
+        overrideAccess: true,
+      })
+
+      const raw = await payload.find({
+        collection: 'visitor-facts',
+        where: { esaSub: { equals: SUB } },
+        limit: 50,
+        overrideAccess: true,
+      })
+      expect(raw.docs.length).toBeGreaterThan(1)
+
+      // Чтение отдаёт одну строку на вопрос — в профиле факт не дублируется.
+      const facts = await loadFacts(payload, SUB)
+      expect(facts.filter((f) => f.factKey === 'benefit_category')).toHaveLength(1)
+
+      // Следующая запись убирает лишние строки из базы.
+      await upsertFact(payload, SUB, { key: 'benefit_category', value: 'none' })
+      const after = await payload.find({
+        collection: 'visitor-facts',
+        where: { esaSub: { equals: SUB } },
+        limit: 50,
+        overrideAccess: true,
+      })
+      expect(after.docs).toHaveLength(1)
+      expect(after.docs[0]!.value).toBe('none')
+    }, 30_000)
+
     it('мусор в значении не попадает в БД', async () => {
       const res = await upsertFact(payload, SUB, { key: 'children_count', value: 'много' })
       expect(res.ok).toBe(false)

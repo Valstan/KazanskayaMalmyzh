@@ -1,5 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
 
+// Только тип: рантайма не добавляет, файл по-прежнему проверяется тестами без БД.
+import type { Where } from 'payload'
+
 // Чистая логика списка «позвать на дату» (вскрытие 08.10): без БД и SMTP,
 // всё внешнее инжектится — поэтому тестируется без поднятия сервера.
 // Маршруты в `web/src/app/api/notify/*` — тонкие обёртки над этим модулем.
@@ -74,6 +77,45 @@ export const mintToken = (): string => randomBytes(32).toString('hex')
 export const hashToken = (token: string): string =>
   createHash('sha256').update(token, 'utf8').digest('hex')
 
+/** Формат токена из письма: 32 байта в hex. */
+export const isTokenFormat = (token: string): boolean => /^[0-9a-f]{64}$/.test(token)
+
+/** Строка подписчика в том виде, как её видят маршруты письма. */
+export type SubscriberRow = { id: string | number; status?: string | null }
+
+/**
+ * Минимум от payload, который нужен роутам письма: так логику можно проверить
+ * без БД (как `PostFinder` в `lib/ingest.ts`).
+ */
+export type SubscriberFinder = {
+  find: (args: {
+    collection: 'subscribers'
+    where: Where
+    limit: number
+    overrideAccess: true
+  }) => Promise<{ docs: unknown[] }>
+}
+
+/**
+ * Поиск подписчика по токену из письма. Токен сверяется по хэшу: сам токен в
+ * базе не лежит.
+ *
+ * Раньше поиск был написан одинаково в двух роутах (подтверждение и отписка) —
+ * правка одного оставляла другой старым.
+ */
+export const findSubscriberByToken = async (
+  finder: SubscriberFinder,
+  token: string,
+): Promise<SubscriberRow | undefined> => {
+  const found = await finder.find({
+    collection: 'subscribers',
+    where: { tokenHash: { equals: hashToken(token) } },
+    limit: 1,
+    overrideAccess: true,
+  })
+  return found.docs[0] as SubscriberRow | undefined
+}
+
 /** IP для троттлинга: первый из X-Forwarded-For, иначе общая корзина. */
 export const clientIp = (forwardedFor: string | null): string => {
   const first = (forwardedFor ?? '').split(',')[0]?.trim() ?? ''
@@ -119,4 +161,23 @@ export const notifyPage = (title: string, text: string): Response => {
     '</main></body></html>',
   ].join('')
   return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+}
+
+/**
+ * Троттлинг маршрутов письма: один IP — не больше `limit` попыток в час.
+ *
+ * Возвращает страницу отказа, если место не досталось, и `null` — если можно
+ * продолжать. Раньше это было написано одинаково в двух роутах, вместе с
+ * текстом отказа: правка одного оставляла второй старым (та же болезнь, что
+ * была с разметкой страницы письма).
+ */
+export const throttleGuard = (
+  store: ThrottleStore,
+  forwardedFor: string | null,
+  now: number,
+  limit = 30,
+): Response | null => {
+  const ip = clientIp(forwardedFor)
+  if (takeThrottleSlot(store, ip, now, limit)) return null
+  return notifyPage('Слишком много попыток', 'Подождите час и попробуйте снова.')
 }
