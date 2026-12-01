@@ -8,14 +8,18 @@ import {
   clientIp,
   confirmUrl,
   emailFieldRule,
+  findSubscriberByToken,
   hashToken,
   HONEYPOT_FIELD,
+  isTokenFormat,
   mintToken,
   normalizeEmail,
   notifyPage,
   takeThrottleSlot,
+  throttleGuard,
   unsubscribeUrl,
   WINDOW_MS,
+  type SubscriberFinder,
 } from './notify'
 
 describe('normalizeEmail', () => {
@@ -161,5 +165,56 @@ describe('страница ответа на ссылку из письма', ()
     expect(html).toContain('<h1>Готово</h1>')
     expect(html).toContain('Позовём вас на ярмарку')
     expect(html).toContain('<a href="/">На главную</a>')
+  })
+})
+
+// Формат токена, поиск по хэшу и троттлинг — общими для обоих роутов письма
+// (подтверждение и отписка). Раньше это было написано в каждом роуте отдельно:
+// правка одного оставляла другой старым.
+describe('токен из письма', () => {
+  it('формат токена — 32 байта в hex', () => {
+    expect(isTokenFormat(mintToken())).toBe(true)
+    expect(isTokenFormat('')).toBe(false)
+    expect(isTokenFormat('abc')).toBe(false)
+    expect(isTokenFormat('z'.repeat(64))).toBe(false)
+  })
+
+  it('поиск идёт по хэшу токена, а не по самому токену', async () => {
+    const token = mintToken()
+    const seen: { where: unknown }[] = []
+    const finder: SubscriberFinder = {
+      find: async (args) => {
+        seen.push({ where: args.where })
+        return { docs: [{ id: 7, status: 'pending' }] }
+      },
+    }
+
+    const row = await findSubscriberByToken(finder, token)
+
+    expect(row).toEqual({ id: 7, status: 'pending' })
+    expect(JSON.stringify(seen[0]!.where)).toContain(hashToken(token))
+    expect(JSON.stringify(seen[0]!.where)).not.toContain(token)
+  })
+
+  it('нет строки — тоже undefined, а не исключение', async () => {
+    const finder: SubscriberFinder = { find: async () => ({ docs: [] }) }
+    expect(await findSubscriberByToken(finder, mintToken())).toBeUndefined()
+  })
+})
+
+describe('троттлинг роутов письма', () => {
+  it('до лимита — проход, после — страница отказа', () => {
+    const store = new Map<string, number[]>()
+    for (let i = 0; i < 30; i++) expect(throttleGuard(store, '1.2.3.4', 0)).toBeNull()
+
+    const blocked = throttleGuard(store, '1.2.3.4', 0)
+    expect(blocked).not.toBeNull()
+    expect(blocked!.headers.get('content-type')).toBe('text/html; charset=utf-8')
+  })
+
+  it('ведра по IP независимы', () => {
+    const store = new Map<string, number[]>()
+    for (let i = 0; i < 30; i++) throttleGuard(store, '1.2.3.4', 0)
+    expect(throttleGuard(store, '5.6.7.8', 0)).toBeNull()
   })
 })

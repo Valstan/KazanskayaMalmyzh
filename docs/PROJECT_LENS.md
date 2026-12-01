@@ -216,7 +216,7 @@
 | Коллекции | `web/src/collections/*.ts` | 9 |
 | Глобалы | `web/src/globals/*.ts` | 1 |
 | Права доступа | `web/src/access/*.ts` | 8 (7 правил + тест) |
-| Хуки | `web/src/hooks/*.ts` | 6 |
+| Хуки | `web/src/hooks/*.ts` | 7 (6 хуков + тест) |
 | Миграции | `web/src/migrations/*.ts` | 7 (6 миграций + `index.ts`) |
 | API-роуты | `web/src/app/api/**/route.ts` | 9 |
 | Страницы | `web/src/app/(frontend)/**/page.tsx` | 12 |

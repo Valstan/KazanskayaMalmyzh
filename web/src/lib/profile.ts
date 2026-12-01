@@ -25,6 +25,37 @@ export type FactWriteResult =
   | { ok: false; error: string }
 
 /**
+ * Один факт — одна строка.
+ *
+ * ⚠️ БД этого НЕ гарантирует: у `visitor-facts` нет уникального ограничения
+ * на пару (`esaSub`, `factKey`) — в отличие от `visitors.esaSub`, где
+ * `unique: true` стоит. Два параллельных POST'а одного и того же факта
+ * (двойной клик, повтор запроса) находят запись по очереди и оба создают
+ * свою: получается две строки на один вопрос, и в профиле факт показывается
+ * дважды.
+ *
+ * Поэтому код не полагается на уникальность, которой нет: при чтении дубли
+ * сворачиваются (свежайшая строка побеждает), а при записи лишние строки
+ * удаляются — после любой успешной записи в базе снова одна строка на факт.
+ * Ограничение на уровне БД — отдельный вопрос: это миграция, то есть изменение
+ * схемы прод-БД, а оно делается по слову владельца (пункт в
+ * `PENDING_FOLLOWUPS.md`).
+ */
+export const collapseFacts = (rows: VisitorFactRow[]): VisitorFactRow[] => {
+  const byKey = new Map<string, VisitorFactRow>()
+  for (const row of rows) {
+    const prev = byKey.get(row.factKey)
+    if (!prev) {
+      byKey.set(row.factKey, row)
+      continue
+    }
+    // `updatedAt` — ISO-строка, сравнение посимвольное = сравнение по времени.
+    if ((row.updatedAt ?? '') > (prev.updatedAt ?? '')) byKey.set(row.factKey, row)
+  }
+  return [...byKey.values()]
+}
+
+/**
  * Запись факта: серверная, единственная. Значение проверяется по реестру
  * вопросов, источник всегда `self`, `verifiedAt` всегда пуст.
  *
@@ -47,7 +78,8 @@ export const upsertFact = async (
     where: {
       and: [{ esaSub: { equals: esaSub } }, { factKey: { equals: input.key } }],
     },
-    limit: 1,
+    // Не одна строка: поймать дубли, оставшиеся от гонки, и свести их к одной.
+    limit: 50,
     overrideAccess: true,
   })
 
@@ -57,14 +89,23 @@ export const upsertFact = async (
     verifiedAt: null,
   }
 
-  const row = existing.docs[0] as VisitorFactRow | undefined
-  if (row) {
+  const rows = existing.docs as VisitorFactRow[]
+  if (rows.length > 0) {
+    const [main, ...dups] = rows
     await payload.update({
       collection: 'visitor-facts',
-      id: row.id,
+      id: main.id,
       data,
       overrideAccess: true,
     })
+    // Дубли, оставшиеся от гонки, убираем: один факт — одна строка.
+    for (const dup of dups) {
+      await payload.delete({
+        collection: 'visitor-facts',
+        id: dup.id,
+        overrideAccess: true,
+      })
+    }
   } else {
     await payload.create({
       collection: 'visitor-facts',
@@ -80,8 +121,8 @@ export const upsertFact = async (
   return { ok: true, key: input.key, value: checked.value }
 }
 
-/** Все факты жителя — по `sub`, без чужих. */
-export const loadFacts = async (payload: Payload, esaSub: string): Promise<VisitorFactRow[]> => {
+/** Все строки фактов жителя — по `sub`, без свёртки (см. `collapseFacts`). */
+const findFactRows = async (payload: Payload, esaSub: string): Promise<VisitorFactRow[]> => {
   const found = await payload.find({
     collection: 'visitor-facts',
     where: { esaSub: { equals: esaSub } },
@@ -92,14 +133,21 @@ export const loadFacts = async (payload: Payload, esaSub: string): Promise<Visit
   return found.docs as VisitorFactRow[]
 }
 
+/** Все факты жителя — по `sub`, без чужих. Дубли одного вопроса — одна строка. */
+export const loadFacts = async (payload: Payload, esaSub: string): Promise<VisitorFactRow[]> =>
+  collapseFacts(await findFactRows(payload, esaSub))
+
 /**
  * Удаление профиля: факты и запись посетителя. Порядок именно такой — сначала
  * факты, потом посетитель: если падение между шагами, останется висящая
  * запись посетителя без фактов (её видно только админу), а не факты без
  * посетителя (их уже никто не найдёт).
+ *
+ * ⚠️ Факты берутся БЕЗ свёртки: удалить надо все строки, включая дубли —
+ * иначе «удалить профиль» оставил бы после себя половину записи.
  */
 export const deleteProfile = async (payload: Payload, esaSub: string): Promise<void> => {
-  const facts = await loadFacts(payload, esaSub)
+  const facts = await findFactRows(payload, esaSub)
   for (const fact of facts) {
     await payload.delete({
       collection: 'visitor-facts',
