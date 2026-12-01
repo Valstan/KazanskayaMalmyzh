@@ -128,8 +128,9 @@ already exists`) — починено, см. находку ниже. PR #149 (�
 → lint (0 errors, 25 warnings — все в миграциях, те же, что до правки) → lint:css → typecheck (0) →
 **test: 181 тест, 181 зелёный**, из них 10 интеграционных против эфемерной БД → build (compiled
 successfully). Локально на машине владельца: тот же набор против отдельной базы `kazanskaya_tmp_425`
-— 181 зелёный, сборка успешна. PR смержен сквошем (`4fbac52`), ветка `refactor/safe-maintenance-425`
-сносена **сами** (без `--delete-branch` — грабля M237).
+— 181 зелёный, сборка успешна. PR #152 смержен сквошем (`4fbac52`), ветка `refactor/safe-maintenance-425`
+сносена **сами** (без `--delete-branch` — грабля M237). Запись по итогам — отдельным docs-PR #153
+(`33c3578`): handoff, разбор, письмо brain.
 
 ### Выкат
 
@@ -142,7 +143,8 @@ successfully). Локально на машине владельца: тот ж�
 ### Следующая сессия (конкретный шаг)
 
 1. Начать с `/start`: синхронизация → почта brain → handoff → ре-триаж PENDING. Отсчёт — от свежего
-   `origin/main` (`git fetch origin`, ветка от `origin/main`); merge-коммит PR #152 — `4fbac52`.
+   `origin/main` (`git fetch origin`, ветка от `origin/main`); на момент закрытия сессии `origin/main`
+   — `33c3578` (PR #152 с кодом `4fbac52` + PR #153 с этой записью).
 2. Взять следующий промт из корзины раздела и разобрать его по
    [`docs/INTAKE_PLAYBOOK.md`](INTAKE_PLAYBOOK.md); разборы — в `docs/expert-runs/`, индекс
    обновлять там же.
