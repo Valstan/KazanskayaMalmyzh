@@ -5,10 +5,26 @@
 // только что» учит его нам не верить.
 
 export type SitemapDates = {
-  /** max updatedAt опубликованных событий (для /program и /map) */
+  /** max updatedAt опубликованных событий (для /program) */
   events: Date | null
   /** max updatedAt опубликованных новостей (для /news) */
   posts: Date | null
+  /**
+   * updatedAt глобала карты (`festival-map`) — для /map.
+   *
+   * ⚠️ /map берёт ДВА источника: афишу (площадки) и глобал (план, объекты,
+   * вступление). Раньше lastmod карты брался только от событий, то есть
+   * правка глобала — а это отдельная сущность со своим хуком ревалидации —
+   * в дате карты не была видна: страница менялась, а lastmod молчал.
+   */
+  map: Date | null
+}
+
+/** Позднейшая из двух дат (null — даты нет). */
+export const latestOf = (a: Date | null, b: Date | null): Date | null => {
+  if (!a) return b
+  if (!b) return a
+  return a.getTime() >= b.getTime() ? a : b
 }
 
 export type SitemapEntry = {
@@ -26,8 +42,12 @@ export const entryForPath = (path: string, dates: SitemapDates): SitemapEntry =>
     changeFrequency,
     priority: path === '/' ? 1 : 0.7,
   }
-  if (path === '/program' || path === '/map') {
+  if (path === '/program') {
     return dates.events ? { ...base, lastModified: dates.events } : base
+  }
+  if (path === '/map') {
+    const last = latestOf(dates.events, dates.map)
+    return last ? { ...base, lastModified: last } : base
   }
   if (path === '/news') {
     return dates.posts ? { ...base, lastModified: dates.posts } : base

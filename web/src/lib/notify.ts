@@ -181,3 +181,52 @@ export const throttleGuard = (
   if (takeThrottleSlot(store, ip, now, limit)) return null
   return notifyPage('Слишком много попыток', 'Подождите час и попробуйте снова.')
 }
+
+/** Минимум от payload для отката токена: так логику можно проверить без БД. */
+export type SubscriberUpdater = {
+  update: (args: {
+    collection: 'subscribers'
+    id: string | number
+    data: { tokenHash: string }
+    overrideAccess: true
+  }) => Promise<unknown>
+}
+
+/**
+ * Откат токена подписчика после того, как письмо не ушло.
+ *
+ * ⚠️ ЗАЧЕМ (разбор #498): у прежней pending-строки токен поворачивается на
+ * новый — под новый tokenHash, который уходит в письме. Если письмо не
+ * ушло, поворот остаётся, а письма с новым токеном человек не получил. То
+ * есть ссылка из ПЕРВОГО письма (которую он получил и по которой мог уже
+ * прийти) перестаёт работать: в базе лежит новый хэш, а старый больше не
+ * совпадает. Отказ SMTP ломал подтверждение безвозвратно — при том, что
+ * письмо могло уйти ещё через минуту.
+ *
+ * Откат возвращает ПРЕЖНИЙ токен: ссылка из первого письма снова работает, а
+ * повторная заявка повернёт токен заново.
+ */
+export const restoreSubscriberToken = async (
+  updater: SubscriberUpdater,
+  id: string | number,
+  previousTokenHash: string | null,
+): Promise<boolean> => {
+  if (!previousTokenHash) return false
+  try {
+    await updater.update({
+      collection: 'subscribers',
+      id,
+      data: { tokenHash: previousTokenHash },
+      overrideAccess: true,
+    })
+    return true
+  } catch (error) {
+    // Откат не должен ломать ответ: человек всё равно получит 502 и сможет
+    // оставить адрес заново.
+    console.error(
+      '[notify] прежний токен не восстановлен:',
+      error instanceof Error ? error.message : error,
+    )
+    return false
+  }
+}

@@ -1,11 +1,18 @@
-import { getPayload } from 'payload'
-
-import config from '@payload-config'
 import type { Media, Post } from '../payload-types'
+
+import { findPublished } from './published'
 
 // Доступ к новостям для страниц /news и главной. Читает только опубликованное;
 // на пустой БД (CI, dev без базы) возвращает пусто, а не падает — страницы
 // рендерят заглушку (G203: страницы с данными — force-dynamic).
+//
+// ⚠️ ЧТЕНИЕ ОПУБЛИКОВАННОГО — ОДНО МЕСТО (`lib/published.ts`). Раньше лента
+// новостей и страница новости держали СВОЮ копию правила published и СВОЙ
+// `catch {}`: то есть после того, как #480 собрал `/program`, `/map` и
+// `/gallery` на одном хелпере, лента осталась второй реализацией того же
+// правила — и отказ по базе в ней выглядел иначе, чем в остальных страницах.
+// Теперь все публичные страницы читают published одним хелпером: правило,
+// сортировка, предел и обработка отказа — в одном месте.
 
 export const RUBRIC_LABEL: Record<string, string> = {
   festival: 'Праздник',
@@ -54,48 +61,23 @@ export const toCard = (post: Post): PostCard => ({
 })
 
 export async function findPublishedPosts(limit = POSTS_PER_PAGE): Promise<PostCard[]> {
-  try {
-    const payload = await getPayload({ config })
-    const res = await payload.find({
-      collection: 'posts',
-      where: { _status: { equals: 'published' } },
-      sort: '-publishedAt',
-      limit,
-      depth: 1,
-    })
-    return res.docs.map(toCard)
-  } catch (error) {
-    // Молчать здесь — задумка была «пустая БД (CI) — покажи заглушку». Но
-    // молчание же прятало и настоящую поломку: при упавшей базе лента
-    // выглядела как «новостей нет», а страница новости отдавала 404 — то есть
-    // сайт казался живым, а отдавал пустоту. Теперь отказ виден в журнале.
-    console.warn(
-      '[posts] лента новостей недоступна:',
-      error instanceof Error ? error.message : error,
-    )
-    return []
-  }
+  const docs = await findPublished<'posts'>({
+    collection: 'posts',
+    sort: '-publishedAt',
+    limit,
+    depth: 1,
+  })
+  return docs.map(toCard)
 }
 
 export async function findPostBySlug(slug: string): Promise<Post | null> {
-  try {
-    const payload = await getPayload({ config })
-    const res = await payload.find({
-      collection: 'posts',
-      where: { and: [{ slug: { equals: slug } }, { _status: { equals: 'published' } }] },
-      limit: 1,
-      depth: 1,
-    })
-    return res.docs[0] ?? null
-  } catch (error) {
-    // Тот же случай, что и в ленте: молчание прятало упавшую базу, а человек
-    // видел «новость не найдена».
-    console.warn(
-      '[posts] новость не прочитана:',
-      error instanceof Error ? error.message : error,
-    )
-    return null
-  }
+  const docs = await findPublished<'posts'>({
+    collection: 'posts',
+    where: { and: [{ slug: { equals: slug } }, { _status: { equals: 'published' } }] },
+    limit: 1,
+    depth: 1,
+  })
+  return docs[0] ?? null
 }
 
 // id → url для upload-узлов richText (gallery уже populated с depth 1).

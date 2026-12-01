@@ -10,6 +10,7 @@ import {
   HONEYPOT_FIELD,
   mintToken,
   normalizeEmail,
+  restoreSubscriberToken,
   takeThrottleSlot,
   type ThrottleStore,
 } from '../../../../lib/notify'
@@ -29,14 +30,14 @@ const slots: ThrottleStore = new Map()
 const findSubscriber = async (
   payload: Payload,
   email: string,
-): Promise<{ id: string | number; status?: string } | undefined> => {
+): Promise<{ id: string | number; status?: string; tokenHash?: string } | undefined> => {
   const found = await payload.find({
     collection: 'subscribers',
     where: { email: { equals: email } },
     limit: 1,
     overrideAccess: true,
   })
-  return found.docs[0] as { id: string | number; status?: string } | undefined
+  return found.docs[0] as { id: string | number; status?: string; tokenHash?: string } | undefined
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -69,6 +70,10 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (row?.status === 'confirmed') return NextResponse.json({ ok: true })
 
   let createdId: string | number | null = null
+  // Строка, у которой мы повернули токен, и ТОТ токен, который был до нас.
+  // Нужно для отката: см. ветку `mail-failed` ниже.
+  let rotatedId: string | number | null = null
+  let previousTokenHash: string | null = null
   try {
     if (row) {
       await payload.update({
@@ -77,6 +82,8 @@ export async function POST(request: Request): Promise<NextResponse> {
         data: { tokenHash },
         overrideAccess: true,
       })
+      rotatedId = row.id
+      previousTokenHash = row.tokenHash ?? null
     } else {
       const created = await payload.create({
         collection: 'subscribers',
@@ -112,6 +119,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       data: { tokenHash },
       overrideAccess: true,
     })
+    rotatedId = raced.id
+    previousTokenHash = raced.tokenHash ?? null
   }
 
   try {
@@ -120,11 +129,22 @@ export async function POST(request: Request): Promise<NextResponse> {
       ...buildConfirmEmail(SITE_URL, token),
     })
   } catch {
-    // Письмо не ушло — свежесозданную строку откатываем, чтобы не копить
-    // неподтверждаемые заявки; прежнюю pending-строку оставляем (повтор
-    // заявки повернёт токен заново).
+    // Письмо не ушло.
+    //
+    // ⚠️ ГДЕ БЫЛА ПОТЕРЯ (разбор #498): у ПРЕЖНЕЙ pending-строки мы уже
+    // повернули токен — то есть ссылка из ПЕРВОГО письма (которое человек
+    // получил и по которой мог уже прийти) перестала работать: в базе лежит
+    // новый хэш, а письма с ним мы не доставили. Человек нажимает рабочую
+    // ссылку — «Ссылка недействительна». Отказ SMTP (а он у боевого SMTP
+    // случается) ломал подтверждение безвозвратно.
+    //
+    // Теперь: свежесозданную строку откатываем (не копить неподтверждаемые
+    // заявки), а прежнюю — возвращаем к ПРЕЖНЕМУ токену, чтобы ссылка из
+    // первого письма снова работала.
     if (createdId !== null) {
       await payload.delete({ collection: 'subscribers', id: createdId, overrideAccess: true })
+    } else if (rotatedId !== null) {
+      await restoreSubscriberToken(payload, rotatedId, previousTokenHash)
     }
     return NextResponse.json({ error: 'mail-failed' }, { status: 502 })
   }
