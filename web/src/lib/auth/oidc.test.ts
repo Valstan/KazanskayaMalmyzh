@@ -20,6 +20,7 @@ import {
   type DiscoveryDoc,
   type EsaConfig,
 } from './oidc'
+import { SITE_URL } from '../site'
 
 // Проверка входа через ЕСА — RS256, JWKS по `kid`, PKCE (D-095 ч.2, ответ
 // Сарафана 11.10 и письмо brain 13.10).
@@ -199,6 +200,51 @@ describe('PKCE и транзакция', () => {
     expect(sanitizeNextPath('/\\evil')).toBeNull()
     expect(sanitizeNextPath(null)).toBeNull()
     expect(sanitizeNextPath('')).toBeNull()
+  })
+
+  // ⚠️ Обход гарда управляющими символами (замерено 01.12 на Node 24): URL-парсер
+  // (WHATWG) выбрасывает TAB/LF/CR из входа, поэтому «/» + TAB + «/evil.example»
+  // становится «//evil.example» — и редирект после входа уводит на чужой хост.
+  // Старый гард такой путь пропускал: начинается с «/», не с «//», «\» нет.
+  it('управляющие символы в next не проходят — иначе редирект уходит с сайта', () => {
+    for (const code of [0x09, 0x0a, 0x0d, 0x0b, 0x0c, 0x00, 0x1f, 0x7f]) {
+      const hostile = `/${String.fromCharCode(code)}/evil.example`
+      expect(sanitizeNextPath(hostile)).toBeNull()
+    }
+  })
+
+  // Инвариант, а не список плохих строк: что бы гард ни пропустил, редирект
+  // обязан остаться на НАШЕМ домене. Проверка переживает любые новые правила
+  // парсера URL — в отличие от перечисления запрещённых символов.
+  it('что бы ни пропустил гард — редирект остаётся на нашем домене', () => {
+    const base = new URL(SITE_URL).origin
+    const hostile = [
+      '/profile',
+      '/profile?a=b',
+      '/years/2017',
+      '/\t/evil.example',
+      '/\n/evil.example',
+      '/\r/evil.example',
+      '/ /evil.example',
+      '/%09/evil.example',
+      '/profile#fragment',
+      '//evil.example',
+      '/\\evil.example',
+      'https://evil.example',
+      'https://evil.example/profile',
+      'javascript:alert(1)',
+      '/\u0000/evil.example',
+    ]
+    for (const raw of hostile) {
+      const kept = sanitizeNextPath(raw)
+      if (kept === null) continue
+      expect(new URL(kept, SITE_URL).origin).toBe(base)
+    }
+  })
+
+  it('короткий путь и мусор — как раньше: null', () => {
+    expect(sanitizeNextPath('/')).toBeNull()
+    expect(sanitizeNextPath('/' + 'x'.repeat(600))).toBeNull()
   })
 })
 

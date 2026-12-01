@@ -19,6 +19,28 @@ export const normalizeEmail = (input: unknown): string | null => {
   return email
 }
 
+/**
+ * Правило адреса для поля коллекции — ОДНО на форму и на базу.
+ *
+ * Поле `subscribers.email` проверяется этой же функцией (см.
+ * `collections/Subscribers.ts`), поэтому правила разойтись не могут. Раньше
+ * было наоборот: форма проверяла адрес мягко (юникод разрешён), а коллекция —
+ * жёстко, правилом Payload `validations.email` (только ASCII-домен). Адрес
+ * вроде `иван@вмалмыже.рф` проходил форму, а запись падала
+ * `ValidationError` — то есть 500 без объяснения, без сохранения и без
+ * письма (замерено 01.12 на правиле Payload 3.90.1).
+ *
+ * Payload применяет СВОЮ проверку поля только когда у поля нет своей:
+ * `fields/config/sanitize.js` — `defaultValidate = validations[field.type]`
+ * подставляется лишь при `typeof field.validate === 'undefined'`. Поэтому
+ * своё правило на поле — это не «вторая проверка», а единственная: правилом
+ * базы стало наше.
+ */
+export const emailFieldRule = (value: unknown): true | string => {
+  if (typeof value !== 'string' || value.trim() === '') return 'Почта обязательна'
+  return normalizeEmail(value) ? true : 'Почта не проходит проверку'
+}
+
 /** Троттлинг в памяти процесса (рестарт обнуляет — задокументировано). */
 export type ThrottleStore = Map<string, number[]>
 
@@ -81,3 +103,20 @@ export const buildConfirmEmail = (
     unsubscribeUrl(siteUrl, token),
   ].join('\n'),
 })
+
+/**
+ * Страница ответа на действие с ссылкой из письма (подтверждение, отписка).
+ *
+ * Разметка была написана одинаково в двух роутах — правка одного оставляла
+ * второй старым, и страницы расходились. Теперь она одна.
+ */
+export const notifyPage = (title: string, text: string): Response => {
+  const html = [
+    '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    `<title>${title}</title></head><body><main style="max-width:40rem;margin:4rem auto;padding:0 1rem;font-family:sans-serif">`,
+    `<h1>${title}</h1><p>${text}</p><p><a href="/">На главную</a></p>`,
+    '</main></body></html>',
+  ].join('')
+  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+}

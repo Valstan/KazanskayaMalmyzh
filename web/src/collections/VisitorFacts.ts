@@ -1,7 +1,7 @@
-import type { Access, CollectionConfig } from 'payload'
+import type { CollectionConfig } from 'payload'
 
+import { ownRecordBySub } from '../access/ownRecord'
 import { payloadServerField } from '../access/payloadServerUser'
-import { visitorFactsOwn } from '../access/visitorFactsOwn'
 
 // Факты о жителе (пилот #386, D-178): то, что человек назвал о себе ОДИН раз.
 //
@@ -40,8 +40,9 @@ export const VisitorFacts: CollectionConfig = {
     create: () => false,
     update: () => false,
     delete: () => false,
-    // Читать свои факты житель может — это его собственные данные.
-    read: visitorFactsOwn,
+    // Читать свои факты житель может — это его собственные данные. Правило то же
+    // самое, что и у `visitors`: «своя запись по `sub` из токена ЕСА».
+    read: ownRecordBySub,
   },
   fields: [
     {

@@ -20,14 +20,17 @@
 //   • **пустой фильтр — это «разрешить всё».** Отказ должен быть `false`.
 //
 // Остальные проверки держат построение: точное равенство (не `contains`).
+//
+// Файл переименован 01.12: правило стало одно на две коллекции (`visitors` и
+// `visitor-facts`) — раньше это были две копии, и разошлись бы при первой же
+// правке. Имя файла прежнее (`visitorsOwnRecord`) тоже разошлось бы с правдой.
 import { createHmac } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { SESSION_COOKIE, sealSession, sessionFromClaims } from '../lib/auth/session'
-import { visitorsOwnRecord } from './visitorsOwnRecord'
+import { ownRecordBySub } from './ownRecord'
 
 const PAYLOAD_SECRET = 'access-test-payload-secret'
-const ISSUER = 'https://xn--b1ae3a1a.xn--80adkdyec4j.xn--p1ai'
 const CLIENT_ID = 'kazanskaya'
 
 const nowS = () => Math.floor(Date.now() / 1000)
@@ -51,7 +54,7 @@ const req = (cookie: string | null) => ({
 
 const cookieReq = (cookie: string) => req(`other=1; ${SESSION_COOKIE}=${cookie}; x=2`)
 
-const asFilter = (result: ReturnType<typeof visitorsOwnRecord>) => {
+const asFilter = (result: ReturnType<typeof ownRecordBySub>) => {
   expect(typeof result).toBe('object')
   const filter = result as { esaSub?: { equals?: unknown } }
   expect(filter.esaSub).toBeDefined()
@@ -74,30 +77,30 @@ describe('посетитель читает и правит только сво�
   })
 
   it('даёт ТОЧНОЕ равенство по esaSub из подписанной сессии', () => {
-    expect(asFilter(visitorsOwnRecord({ req: cookieReq(goodSession()) } as never))).toBe('esa-user-123')
+    expect(asFilter(ownRecordBySub({ req: cookieReq(goodSession()) } as never))).toBe('esa-user-123')
   })
 
   it('самокованная сессия с чужим sub отклоняется — дыра #015 не вернулась', () => {
     const forged = goodSession('esa-user-999', 'wrong-secret')
-    expect(visitorsOwnRecord({ req: cookieReq(forged) } as never)).toBe(false)
+    expect(ownRecordBySub({ req: cookieReq(forged) } as never)).toBe(false)
   })
 
   it('подменённая полезная нагрузка сессии отклоняется', () => {
     const sealed = goodSession()
     const [data] = sealed.split('.')
-    expect(visitorsOwnRecord({ req: cookieReq(`${data}.подпись`) } as never)).toBe(false)
+    expect(ownRecordBySub({ req: cookieReq(`${data}.подпись`) } as never)).toBe(false)
   })
 
   it('старая уязвимая cookie esa_session не даёт доступа', () => {
     // Раньше подделанная `esa_session` открывала чужую запись. Имя изменено
     // намеренно: рядом с новой сессией старая не должна оставаться рабочей.
     const payload = Buffer.from(JSON.stringify({ sub: 'esa-user-123' })).toString('base64url')
-    expect(visitorsOwnRecord({ req: req(`esa_session=h.${payload}.s`) } as never)).toBe(false)
+    expect(ownRecordBySub({ req: req(`esa_session=h.${payload}.s`) } as never)).toBe(false)
   })
 
   it('старый формат самоковки h.<payload>.s отклоняется', () => {
     const payload = Buffer.from(JSON.stringify({ sub: 'esa-user-123' })).toString('base64url')
-    expect(visitorsOwnRecord({ req: cookieReq(`h.${payload}.s`) } as never)).toBe(false)
+    expect(ownRecordBySub({ req: cookieReq(`h.${payload}.s`) } as never)).toBe(false)
   })
 
   it('просроченная сессия отклоняется', () => {
@@ -105,19 +108,19 @@ describe('посетитель читает и правит только сво�
       { sub: 'esa-user-123', email: null, name: null, exp: nowS() - 60 },
       PAYLOAD_SECRET,
     )
-    expect(visitorsOwnRecord({ req: cookieReq(expired) } as never)).toBe(false)
+    expect(ownRecordBySub({ req: cookieReq(expired) } as never)).toBe(false)
   })
 
   it('без входа доступа нет вовсе — именно false, а не пустой фильтр', () => {
     // Пустой объект Payload трактует как «разрешить всё, что не запрещено».
-    expect(visitorsOwnRecord({ req: req(null) } as never)).toBe(false)
-    expect(visitorsOwnRecord({ req: req('other=1') } as never)).toBe(false)
-    expect(visitorsOwnRecord({ req: req(`${SESSION_COOKIE}=`) } as never)).toBe(false)
+    expect(ownRecordBySub({ req: req(null) } as never)).toBe(false)
+    expect(ownRecordBySub({ req: req('other=1') } as never)).toBe(false)
+    expect(ownRecordBySub({ req: req(`${SESSION_COOKIE}=`) } as never)).toBe(false)
   })
 
   it('без PAYLOAD_SECRET — отказ, а не «пускать всех»', () => {
     Reflect.deleteProperty(process.env, 'PAYLOAD_SECRET')
-    expect(visitorsOwnRecord({ req: cookieReq(goodSession()) } as never)).toBe(false)
+    expect(ownRecordBySub({ req: cookieReq(goodSession()) } as never)).toBe(false)
   })
 
   it('роль администратора Payload не даёт доступа к чужим записям', () => {
@@ -125,10 +128,10 @@ describe('посетитель читает и правит только сво�
       ...cookieReq(goodSession()),
       user: { id: 1, roles: ['admin'] },
     }
-    expect(asFilter(visitorsOwnRecord({ req: reqWithAdminRole } as never))).toBe('esa-user-123')
+    expect(asFilter(ownRecordBySub({ req: reqWithAdminRole } as never))).toBe('esa-user-123')
     const forged = goodSession('esa-user-999', 'wrong-secret')
     expect(
-      visitorsOwnRecord({ req: { ...cookieReq(forged), user: { id: 1, roles: ['admin'] } } as never }),
+      ownRecordBySub({ req: { ...cookieReq(forged), user: { id: 1, roles: ['admin'] } } as never }),
     ).toBe(false)
   })
 
@@ -138,7 +141,7 @@ describe('посетитель читает и правит только сво�
     const enc = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
     const data = enc({ sub: 'esa-user-123', exp: nowS() + 3600 })
     const withClientSecret = `${data}.${createHmac('sha256', CLIENT_ID).update(data).digest('base64url')}`
-    expect(visitorsOwnRecord({ req: cookieReq(withClientSecret) } as never)).toBe(false)
+    expect(ownRecordBySub({ req: cookieReq(withClientSecret) } as never)).toBe(false)
   })
 
   it('сессия, собранная из чужих claims, не проходит подпись', () => {
@@ -146,7 +149,7 @@ describe('посетитель читает и правит только сво�
       { sub: 'esa-user-999', email: null, emailVerified: false, name: null },
       nowS(),
     )
-    expect(visitorsOwnRecord({ req: cookieReq(sealSession(claims, 'wrong-secret')) } as never)).toBe(
+    expect(ownRecordBySub({ req: cookieReq(sealSession(claims, 'wrong-secret')) } as never)).toBe(
       false,
     )
   })

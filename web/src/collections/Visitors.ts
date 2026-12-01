@@ -1,8 +1,8 @@
-import type { Access, CollectionConfig } from 'payload'
+import type { CollectionConfig } from 'payload'
 
 import { adminOnly } from '../access/adminOnly'
+import { ownRecordBySub } from '../access/ownRecord'
 import { payloadServerField } from '../access/payloadServerUser'
-import { visitorsOwnRecord } from '../access/visitorsOwnRecord'
 
 // Посетители сайта (D-095, решение владельца 15.09): заявки на участие, фото в
 // галерею, подписка на новости, комментарии — все четыре сценария за входом.
@@ -41,8 +41,8 @@ export const Visitors: CollectionConfig = {
     // Свою запись посетитель читает по `sub` из своего токена. Роль payload-юзера
     // тут ни при чём: администратор Payload — не посетитель, и его записи в этой
     // коллекции нет.
-    read: visitorsOwnRecord,
-    update: visitorsOwnRecord,
+    read: ownRecordBySub,
+    update: ownRecordBySub,
   },
   fields: [
     {

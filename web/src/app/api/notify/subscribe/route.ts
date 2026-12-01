@@ -1,4 +1,4 @@
-import { getPayload } from 'payload'
+import { getPayload, ValidationError, type Payload } from 'payload'
 import { NextResponse } from 'next/server'
 
 import config from '@payload-config'
@@ -23,6 +23,20 @@ import { SITE_URL } from '../../../../lib/site'
 // явный и осознанный: сервер уже проверил вход, коллекция `create: () => false`
 // закрыта для всех остальных (аудит #015).
 const slots: ThrottleStore = new Map()
+
+/** Строка подписчика по адресу — одна, как и в остальном коде. */
+const findSubscriber = async (
+  payload: Payload,
+  email: string,
+): Promise<{ id: string | number; status?: string } | undefined> => {
+  const found = await payload.find({
+    collection: 'subscribers',
+    where: { email: { equals: email } },
+    limit: 1,
+    overrideAccess: true,
+  })
+  return found.docs[0] as { id: string | number; status?: string } | undefined
+}
 
 export async function POST(request: Request): Promise<NextResponse> {
   let body: { email?: unknown; [key: string]: unknown }
@@ -49,31 +63,48 @@ export async function POST(request: Request): Promise<NextResponse> {
   const token = mintToken()
   const tokenHash = hashToken(token)
 
-  const existing = await payload.find({
-    collection: 'subscribers',
-    where: { email: { equals: email } },
-    limit: 1,
-    overrideAccess: true,
-  })
-  const row = existing.docs[0] as { id: string | number; status?: string } | undefined
+  const row = await findSubscriber(payload, email)
 
   if (row?.status === 'confirmed') return NextResponse.json({ ok: true })
 
   let createdId: string | number | null = null
-  if (row) {
+  try {
+    if (row) {
+      await payload.update({
+        collection: 'subscribers',
+        id: row.id,
+        data: { tokenHash },
+        overrideAccess: true,
+      })
+    } else {
+      const created = await payload.create({
+        collection: 'subscribers',
+        data: { email, status: 'pending', tokenHash, source: 'site-form' },
+        overrideAccess: true,
+      })
+      createdId = created.id
+    }
+  } catch (err) {
+    // Отказ проверки поля — это ввод посетителя, а не поломка сервера: отвечаем
+    // 400, а не 500. Раньше такое исключение уходило наружу, и человек на
+    // ровном месте видел «ошибка сервера» вместо ответа про адрес.
+    if (err instanceof ValidationError) {
+      console.error(`[notify/subscribe] адрес отвергнут проверкой поля: ${err.message}`)
+      return NextResponse.json({ error: 'invalid-email' }, { status: 400 })
+    }
+    // Гонка: параллельная заявка с тем же адресом успела создать строку раньше,
+    // и уникальный индекс отверг нашу вставку. Это не поломка, а «уже есть»:
+    // работаем как с повторной заявкой — поворачиваем токен. Если строки нет
+    // (отказ базы, а не гонка) — отдаём исходную ошибку наружу, не прячем.
+    const raced = await findSubscriber(payload, email).catch(() => undefined)
+    if (!raced) throw err
+    if (raced.status === 'confirmed') return NextResponse.json({ ok: true })
     await payload.update({
       collection: 'subscribers',
-      id: row.id,
+      id: raced.id,
       data: { tokenHash },
       overrideAccess: true,
     })
-  } else {
-    const created = await payload.create({
-      collection: 'subscribers',
-      data: { email, status: 'pending', tokenHash, source: 'site-form' },
-      overrideAccess: true,
-    })
-    createdId = created.id
   }
 
   try {
