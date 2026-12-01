@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { FACT_SOURCE_SELF, missingFactKeys } from './facts'
 import { isUniqueViolation } from './dbErrors'
 import { buildPostData, discardMedia, findExistingPost, writePost } from './ingest'
-import { emailFieldRule, normalizeEmail } from './notify'
+import { emailFieldRule, findSubscriberByToken, hashToken, mintToken, normalizeEmail, restoreSubscriberToken } from './notify'
 import { deleteProfile, loadFacts, upsertFact } from './profile'
 
 // Медиатест кладёт файлы на диск — поэтому каталог хранилища уводим во временную
@@ -320,6 +320,65 @@ describe.skipIf(!DB)('против настоящей БД', () => {
       // Файл с диска тоже убран: мусор в медиатеке — это не только строка в БД.
       const files = await fs.readdir(MEDIA_DIR).catch(() => [])
       expect(files).toHaveLength(0)
+    }, 30_000)
+  })
+
+  // Токен подписчика (разбор #498): поворот токена под новое письмо не должен
+  // убивать ссылку из ПРЕЖНЕГО письма — иначе отказ SMTP ломал подтверждение
+  // безвозвратно.
+  describe('подписка: откат токена после неудачной отправки', () => {
+    const EMAIL = 'test-notify-token-498@example.invalid'
+
+    beforeAll(async () => {
+      await payload.delete({
+        collection: 'subscribers',
+        where: { email: { equals: EMAIL } },
+        overrideAccess: true,
+      })
+    }, 30_000)
+
+    afterAll(async () => {
+      await payload.delete({
+        collection: 'subscribers',
+        where: { email: { equals: EMAIL } },
+        overrideAccess: true,
+      })
+    }, 30_000)
+
+    it('после отката ссылка из первого письма снова работает', async () => {
+      const firstToken = mintToken()
+      const firstHash = hashToken(firstToken)
+
+      const created = await payload.create({
+        collection: 'subscribers',
+        data: { email: EMAIL, status: 'pending', tokenHash: firstHash, source: 'test' },
+        overrideAccess: true,
+      })
+
+      // Повторная заявка: токен поворачивается под новое письмо.
+      const secondToken = mintToken()
+      await payload.update({
+        collection: 'subscribers',
+        id: created.id,
+        data: { tokenHash: hashToken(secondToken) },
+        overrideAccess: true,
+      })
+
+      // Письмо не ушло — откатываем токен.
+      const restored = await restoreSubscriberToken(payload, created.id, firstHash)
+      expect(restored).toBe(true)
+
+      const row = await payload.find({
+        collection: 'subscribers',
+        where: { email: { equals: EMAIL } },
+        limit: 1,
+        overrideAccess: true,
+      })
+      expect(row.docs[0]?.tokenHash).toBe(firstHash)
+
+      // Ссылка из ПЕРВОГО письма снова находится по своему токену.
+      const byToken = await findSubscriberByToken(payload, firstToken)
+      expect(byToken?.id).toBe(created.id)
     }, 30_000)
   })
 })

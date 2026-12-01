@@ -1,7 +1,7 @@
 // Приёмка списка «позвать на дату»: валидация, honeypot-форма,
 // троттлинг, токены, текст письма. Красный прогон обязателен для каждого
 // правила, которое стоит между ботом и базой.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import {
   buildConfirmEmail,
@@ -15,11 +15,13 @@ import {
   mintToken,
   normalizeEmail,
   notifyPage,
+  restoreSubscriberToken,
   takeThrottleSlot,
   throttleGuard,
   unsubscribeUrl,
   WINDOW_MS,
   type SubscriberFinder,
+  type SubscriberUpdater,
 } from './notify'
 
 describe('normalizeEmail', () => {
@@ -220,5 +222,46 @@ describe('троттлинг роутов письма', () => {
     const store = new Map<string, number[]>()
     for (let i = 0; i < 30; i++) throttleGuard(store, '1.2.3.4', 0)
     expect(throttleGuard(store, '5.6.7.8', 0)).toBeNull()
+  })
+})
+
+// Откат токена после неудачной отправки письма: поворот токена на новый (под
+// новое письмо) не должен убивать ссылку из ПРЕЖНЕГО письма.
+describe('откат токена подписчика', () => {
+  it('прежний токен возвращается в строку', async () => {
+    const seen: unknown[] = []
+    const updater: SubscriberUpdater = {
+      update: async (args) => {
+        seen.push(args)
+        return {}
+      },
+    }
+
+    const ok = await restoreSubscriberToken(updater, 7, 'a'.repeat(64))
+
+    expect(ok).toBe(true)
+    expect(seen[0]).toEqual({
+      collection: 'subscribers',
+      id: 7,
+      data: { tokenHash: 'a'.repeat(64) },
+      overrideAccess: true,
+    })
+  })
+
+  it('прежнего токена нет — откатывать нечего', async () => {
+    const updater: SubscriberUpdater = { update: async () => ({}) }
+    expect(await restoreSubscriberToken(updater, 7, null)).toBe(false)
+  })
+
+  it('отказ при откате не ломает ответ и виден в журнале', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const updater: SubscriberUpdater = {
+      update: async () => {
+        throw new Error('база недоступна')
+      },
+    }
+    expect(await restoreSubscriberToken(updater, 7, 'a'.repeat(64))).toBe(false)
+    expect(error).toHaveBeenCalledOnce()
+    error.mockRestore()
   })
 })

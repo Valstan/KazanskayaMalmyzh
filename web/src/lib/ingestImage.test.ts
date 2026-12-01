@@ -1,0 +1,205 @@
+import { describe, expect, it, vi } from 'vitest'
+
+import {
+  checkImageUrl,
+  downloadImage,
+  extFromMime,
+  isPrivateAddress,
+  readBodyWithLimit,
+  resolveHostAddresses,
+} from './ingestImage'
+
+// Скачивание картинки приёмником ВК.
+//
+// ⚠️ ЧТО ЗДЕСЯ ПРОВЕРЯЕТСЯ (разбор #498): адрес картинки задаёт конвейер —
+// то есть приходит из тела запроса. Замерено на стенде 01.12: сервер скачивал
+// `http://127.0.0.1:5432/` (своя БД), `http://127.0.0.1:3101/` (сам сайт) и
+// `http://[::1]:3101/`. То есть адрес был «рукой конвейера», а сервер ходил по
+// внутренней сети бокса. Здесь — правило, по которому такие адреса
+// отвергаются, и граница: публичный CDN ВК проходит.
+
+const PUBLIC_LOOKUP = async (): Promise<string[]> => ['93.184.216.34']
+
+describe('внутренние адреса', () => {
+  it('loopback, частные сети, link-local и CGNAT — внутренние', () => {
+    for (const ip of [
+      '127.0.0.1',
+      '127.1.2.3',
+      '0.0.0.0',
+      '10.0.0.5',
+      '172.16.5.4',
+      '172.31.255.255',
+      '192.168.1.10',
+      '100.64.0.1',
+      '169.254.169.254',
+      '224.0.0.1',
+      '255.255.255.255',
+    ]) {
+      expect(isPrivateAddress(ip), ip).toBe(true)
+    }
+  })
+
+  it('IPv6: loopback, unspecified, ULA, link-local, multicast, IPv4-внутри', () => {
+    for (const ip of [
+      '::1',
+      '::',
+      'fc00::1',
+      'fd12:3456::1',
+      'fe80::1',
+      'ff02::1',
+      '::ffff:127.0.0.1',
+      '::ffff:10.0.0.1',
+      '64:ff9b::7f00:1',
+    ]) {
+      expect(isPrivateAddress(ip), ip).toBe(true)
+    }
+  })
+
+  it('публичные адреса — не внутренние', () => {
+    for (const ip of ['93.184.216.34', '8.8.8.8', '172.32.0.1', '192.169.0.1', '2606:4700::1111']) {
+      expect(isPrivateAddress(ip), ip).toBe(false)
+    }
+  })
+})
+
+describe('проверка адреса картинки', () => {
+  it('внутренний адрес — отказ (loopback, своя БД, метаданные хостера)', async () => {
+    for (const raw of [
+      'http://127.0.0.1:5432/',
+      'http://127.0.0.1:3101/robots.txt',
+      'http://[::1]:3101/robots.txt',
+      'http://169.254.169.254/latest/meta-data/',
+      'http://10.0.0.5/x.jpg',
+    ]) {
+      const checked = await checkImageUrl(raw)
+      expect(checked.ok, raw).toBe(false)
+    }
+  })
+
+  it('localhost отвергается, когда он resolves во внутренний адрес', async () => {
+    const checked = await checkImageUrl('http://localhost:3001/x.jpg', {
+      lookupImpl: async () => ['127.0.0.1'],
+    })
+    expect(checked.ok).toBe(false)
+  })
+
+  it('схема не http(s) — «invalid url» (текст ответа прежний)', async () => {
+    const checked = await checkImageUrl('ftp://example.com/x.jpg')
+    expect(checked).toEqual({ ok: false, error: 'invalid url' })
+  })
+
+  it('не-URL — «invalid url»', async () => {
+    expect(await checkImageUrl('не адрес')).toEqual({ ok: false, error: 'invalid url' })
+    expect(await checkImageUrl(undefined)).toEqual({ ok: false, error: 'invalid url' })
+  })
+
+  it('имя не разрешилось — отказ, а не «скачиваем как есть»', async () => {
+    const checked = await checkImageUrl('https://cdn.example.com/x.jpg', {
+      lookupImpl: async () => {
+        throw new Error('ENOTFOUND')
+      },
+    })
+    expect(checked.ok).toBe(false)
+  })
+
+  it('публичный адрес проходит', async () => {
+    const checked = await checkImageUrl('https://cdn.example.com/x.jpg', { lookupImpl: PUBLIC_LOOKUP })
+    expect(checked.ok).toBe(true)
+  })
+
+  it('один из адресов внутренний — отказ (резолв отдаёт и публичный, и свой)', async () => {
+    const checked = await checkImageUrl('https://cdn.example.com/x.jpg', {
+      lookupImpl: async () => ['93.184.216.34', '127.0.0.1'],
+    })
+    expect(checked.ok).toBe(false)
+  })
+
+  it('IPv6-имя из URL разбирается без скобок', async () => {
+    expect(await resolveHostAddresses('[::1]')).toEqual(['::1'])
+    expect(await resolveHostAddresses('127.0.0.1')).toEqual(['127.0.0.1'])
+  })
+})
+
+describe('потолок на размер', () => {
+  it('объявленный content-length больше потолка — отказ до чтения', async () => {
+    const response = new Response(new Uint8Array([1, 2, 3]), {
+      headers: { 'content-length': '1000' },
+    })
+    await expect(readBodyWithLimit(response, 10)).rejects.toThrow(/too large/)
+  })
+
+  it('без content-length тело всё равно ограничено (сервер не объявил размер)', async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(8))
+        controller.enqueue(new Uint8Array(8))
+        controller.close()
+      },
+    })
+    const response = new Response(stream)
+    expect(response.headers.get('content-length')).toBeNull()
+    await expect(readBodyWithLimit(response, 10)).rejects.toThrow(/too large/)
+  })
+
+  it('тело в пределах потолка читается целиком', async () => {
+    const response = new Response(new Uint8Array([1, 2, 3]))
+    const data = await readBodyWithLimit(response, 10)
+    expect(data.length).toBe(3)
+  })
+})
+
+describe('скачивание картинки', () => {
+  it('внутренний адрес не скачивается ВООБЩЕ (запроса к нему нет)', async () => {
+    const fetchImpl = vi.fn()
+    const result = await downloadImage('http://127.0.0.1:5432/', {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })
+    expect(result.ok).toBe(false)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('не-картинка по content-type — отказ с прежним текстом', async () => {
+    const fetchImpl = vi.fn(async () =>
+      new Response('User-agent: *', { headers: { 'content-type': 'text/plain' } }),
+    )
+    const result = await downloadImage('https://cdn.example.com/x.jpg', {
+      lookupImpl: PUBLIC_LOOKUP,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })
+    expect(result).toEqual({ ok: false, error: 'not an image: text/plain' })
+  })
+
+  it('картинка приходит байтами и mime', async () => {
+    const fetchImpl = vi.fn(async () =>
+      new Response(new Uint8Array([1, 2, 3, 4]), { headers: { 'content-type': 'image/png' } }),
+    )
+    const result = await downloadImage('https://cdn.example.com/x.jpg', {
+      lookupImpl: PUBLIC_LOOKUP,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.image.mime).toBe('image/png')
+      expect(result.image.data.length).toBe(4)
+    }
+  })
+
+  it('HTTP-ошибка — отказ с кодом', async () => {
+    const fetchImpl = vi.fn(async () => new Response('', { status: 404 }))
+    const result = await downloadImage('https://cdn.example.com/x.jpg', {
+      lookupImpl: PUBLIC_LOOKUP,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })
+    expect(result).toEqual({ ok: false, error: 'HTTP 404' })
+  })
+})
+
+describe('расширение файла', () => {
+  it('по mime, с прежним запасным вариантом', () => {
+    expect(extFromMime('image/jpeg')).toBe('jpg')
+    expect(extFromMime('image/png')).toBe('png')
+    expect(extFromMime('image/webp')).toBe('webp')
+    expect(extFromMime('image/gif')).toBe('gif')
+    expect(extFromMime('image/svg+xml')).toBe('jpg')
+  })
+})

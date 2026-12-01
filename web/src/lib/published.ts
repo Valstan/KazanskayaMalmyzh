@@ -19,16 +19,23 @@ import config from '../payload.config'
 // отбирает именно `where` ниже. Условие одинаковое во всех коллекциях с
 // черновиками — значит, и меняться должно в одном месте.
 
-import type { DataFromCollectionSlug, DataFromGlobalSlug, GlobalSlug } from 'payload'
+import type { DataFromCollectionSlug, DataFromGlobalSlug, GlobalSlug, Where } from 'payload'
 
 // Коллекции, у которых есть `_status` (то есть включены черновики). У остальных
 // (_status нет) published-отбор неприменим, и они сюда не попадают.
 export type DraftedCollection = 'events' | 'gallery' | 'pages' | 'posts'
 
+/** Правило «опубликован — значит `_status = published`». */
+export const PUBLISHED_WHERE: Where = { _status: { equals: 'published' } }
+
 export type PublishedQuery<TSlug extends DraftedCollection> = {
   collection: TSlug
+  /** Свой отбор — для случая «published И ещё что-то» (например, слаг). */
+  where?: Where
   sort?: string | string[]
   limit?: number
+  /** Глубина populating: `1` — развернуть связи (обложка, галерея). */
+  depth?: number
 }
 
 // Минимум от payload, который нужен читателю: так логику можно проверить
@@ -36,9 +43,10 @@ export type PublishedQuery<TSlug extends DraftedCollection> = {
 export type PublishedReader = {
   find: (args: {
     collection: DraftedCollection
-    where: { _status: { equals: 'published' } }
+    where: Where
     sort?: string | string[]
     limit?: number
+    depth?: number
   }) => Promise<{ docs: unknown[] }>
 }
 
@@ -53,14 +61,15 @@ const reason = (error: unknown): string => (error instanceof Error ? error.messa
  */
 export const readPublished = async <TSlug extends DraftedCollection>(
   reader: PublishedReader,
-  { collection, sort, limit }: PublishedQuery<TSlug>,
+  { collection, where, sort, limit, depth }: PublishedQuery<TSlug>,
 ): Promise<DataFromCollectionSlug<TSlug>[]> => {
   try {
     const res = await reader.find({
       collection,
-      where: { _status: { equals: 'published' } },
+      where: where ?? PUBLISHED_WHERE,
       ...(sort ? { sort } : {}),
       ...(limit ? { limit } : {}),
+      ...(depth !== undefined ? { depth } : {}),
     })
     return res.docs as DataFromCollectionSlug<TSlug>[]
   } catch (error) {

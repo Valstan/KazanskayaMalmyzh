@@ -1,0 +1,276 @@
+import { lookup } from 'node:dns/promises'
+import { isIP } from 'node:net'
+
+// ── Скачивание картинки для приёмника ВК ──────────────────────────────────────
+//
+// ⚠️ ПОЧЕМУ ОТДЕЛЬНЫЙ МОДУЛЬ (разбор #498): адрес картинки приходит из ТЕЛА
+// запроса, то есть его задаёт конвейер. Раньше приёмник брал адрес как есть и
+// скачивал его без всякой проверки — сервер ходил по ЛЮБОМУ адресу из тела.
+//
+// Замерено на стенде 01.12 (живой сервер, настоящий ключ):
+//
+//   images: ["http://127.0.0.1:3101/robots.txt",  ← сам сайт
+//            "http://127.0.0.1:5432/",             ← своя БД
+//            "http://[::1]:3101/robots.txt"]        ← то же по IPv6
+//   → warnings: ["image 0: not an image: text/plain",
+//                 "image 1: fetch failed",
+//                 "image 2: not an image: text/plain"]
+//
+// То есть сервер ДОСТУЧАЛСЯ до внутренней сети бокса: до своей БД на
+// localhost:5432 и до себя на 127.0.0.1:3001 (а на боевом боксе — до всех
+// соседей по 10.0.0.0/8 и до 169.254.169.254, где у хостера лежат метаданные
+// инстанса). Это SSRF: «сервер ходит туда, куда скажет тело запроса».
+//
+// Теперь адрес проверяется ДО похода: имя хоста резолвится, и адрес во
+// внутренней сети (loopback, частная, link-local, CGNAT, multicast, …) —
+// отказ. Публичный CDN ВК проходит как раньше.
+//
+// ⚠️ ГРАНИЦА ЗАЩИТЫ (честно): между проверкой и самим соединением имя
+// разрешается второй раз — теоретически возможен DNS-rebinding (подмена
+// ответа между двумя резолвами). Полное закрытие требует пиннинга адреса в
+// агенте соединения; здесь закрыт обычный случай «внутренний адрес указан
+// прямо или через localhost», а не «вредоносный DNS».
+//
+// Размер тоже проверяется по ходу чтения, а не только по заголовку: сервер
+// без `content-length` (чанковая передача) отдаёт тело целиком, и прежняя
+// проверка «объявленный размер ≤ 15 МБ» его не ловила — ограничение в 15 МБ
+// защищало только от честного объявления размера.
+
+/** Предел на файл картинки, байт. */
+export const MAX_IMAGE_BYTES = 15 * 1024 * 1024
+
+/** Таймаут на скачивание, мс. */
+export const FETCH_TIMEOUT_MS = 20_000
+
+// ── Адреса, в которые ходить нельзя ───────────────────────────────────────────
+
+const ipv4ToInt = (ip: string): number | null => {
+  const parts = ip.split('.')
+  if (parts.length !== 4) return null
+  let value = 0
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null
+    const n = Number(part)
+    if (n > 255) return null
+    value = (value * 256 + n) >>> 0
+  }
+  return value
+}
+
+/** [база, префикс] — адреса, куда не ходим. */
+const IPV4_BLOCKED: [string, number][] = [
+  ['0.0.0.0', 8], // «эта сеть»
+  ['10.0.0.0', 8], // частная
+  ['100.64.0.0', 10], // CGNAT (провайдерские сети)
+  ['127.0.0.0', 8], // loopback — на боксе тут БД и сам сайт
+  ['169.254.0.0', 16], // link-local, включая 169.254.169.254 (метаданные хостера)
+  ['172.16.0.0', 12], // частная
+  ['192.0.0.0', 24], // IETF
+  ['192.168.0.0', 16], // частная
+  ['198.18.0.0', 15], // benchmarks
+  ['224.0.0.0', 4], // multicast
+  ['240.0.0.0', 4], // оставленные, включая broadcast
+]
+
+export const isPrivateIpv4 = (ip: string): boolean => {
+  const value = ipv4ToInt(ip)
+  if (value === null) return true // не разобрали — считаем небезопасным
+  return IPV4_BLOCKED.some(([base, prefix]) => {
+    const baseValue = ipv4ToInt(base)
+    if (baseValue === null) return false
+    const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0
+    return (value & mask) === (baseValue & mask)
+  })
+}
+
+/** Разложение IPv6 на восемь групп; null — не разобрали. */
+const expandIpv6 = (ip: string): number[] | null => {
+  const halves = ip.split('::')
+  if (halves.length > 2) return null
+  const head = halves[0] ? halves[0].split(':') : []
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : []
+  const groups: number[] = []
+  const push = (raw: string): boolean => {
+    if (raw.includes('.')) {
+      const v4 = ipv4ToInt(raw)
+      if (v4 === null) return false
+      groups.push((v4 >>> 16) & 0xffff, v4 & 0xffff)
+      return true
+    }
+    if (!/^[0-9a-fA-F]{1,4}$/.test(raw)) return false
+    groups.push(Number.parseInt(raw, 16))
+    return true
+  }
+  for (const g of head) if (!push(g)) return null
+  if (halves.length === 1) return groups.length === 8 ? groups : null
+  const zeros = 8 - groups.length - tail.length
+  if (zeros < 0) return null
+  for (let i = 0; i < zeros; i++) groups.push(0)
+  for (const g of tail) if (!push(g)) return null
+  return groups.length === 8 ? groups : null
+}
+
+export const isPrivateIpv6 = (ip: string): boolean => {
+  const g = expandIpv6(ip)
+  if (!g) return true
+  const allZero = g.every((x) => x === 0)
+  if (allZero) return true // :: — «неуказанный»
+  if (g.slice(0, 7).every((x) => x === 0) && g[7] === 1) return true // ::1 — loopback
+  // IPv4-внутри (::ffff:a.b.c.d) и NAT64 (64:ff9b::/96) — смотрим на вложенный IPv4.
+  const v4Mapped = g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff
+  const nat64 = g[0] === 0x0064 && g[1] === 0xff9b
+  if (v4Mapped || nat64) {
+    const embedded = `${(g[6] >>> 8) & 0xff}.${g[6] & 0xff}.${(g[7] >>> 8) & 0xff}.${g[7] & 0xff}`
+    return isPrivateIpv4(embedded)
+  }
+  if ((g[0] & 0xfe00) === 0xfc00) return true // fc00::/7 — уникальные локальные
+  if ((g[0] & 0xffc0) === 0xfe80) return true // fe80::/10 — link-local
+  if ((g[0] & 0xff00) === 0xff00) return true // ff00::/8 — multicast
+  if (g[0] === 0x2001 && g[1] === 0x0db8) return true // 2001:db8::/32 — документация
+  if (g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0x0001) return true // 64:ff9b:1::/48
+  return false
+}
+
+/** Внутренний ли адрес (loopback, частная сеть, link-local, CGNAT, multicast). */
+export const isPrivateAddress = (ip: string): boolean => {
+  const kind = isIP(ip)
+  if (kind === 4) return isPrivateIpv4(ip)
+  if (kind === 6) return isPrivateIpv6(ip)
+  return true // не IP — не разобрали, считаем небезопасным
+}
+
+/**
+ * Публичный ли адрес назначения.
+ *
+ * `lookup` инжектится ради тестов (и ради проверки без сети): по умолчанию —
+ * системный резолвер.
+ */
+export const resolveHostAddresses = async (
+  hostname: string,
+  lookupImpl: (host: string) => Promise<string[]> = async (host) => {
+    const found = await lookup(host, { all: true })
+    return found.map((entry) => entry.address)
+  },
+): Promise<string[]> => {
+  // IPv6 в URL пишут в скобках: `[::1]` — имя хоста без них.
+  const bare = hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname
+  if (isIP(bare)) return [bare]
+  return lookupImpl(bare)
+}
+
+/** Результат проверки адреса. */
+export type UrlCheck =
+  | { ok: true; url: URL }
+  | { ok: false; error: string }
+
+export type CheckOptions = {
+  lookupImpl?: (host: string) => Promise<string[]>
+}
+
+/**
+ * Адрес картинки пригоден для скачивания?
+ *
+ * Схема — http/https (как и раньше), имя хоста обязательно, и ни один
+ * разрешённый адрес не должен быть внутренним.
+ */
+export const checkImageUrl = async (raw: unknown, opts: CheckOptions = {}): Promise<UrlCheck> => {
+  if (typeof raw !== 'string' || !raw.trim()) return { ok: false, error: 'invalid url' }
+  let url: URL
+  try {
+    url = new URL(raw.trim())
+  } catch {
+    return { ok: false, error: 'invalid url' }
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    // Текст ответа прежний («invalid url»): контракт маршрута не меняем, а
+    // подробность (какая именно схема) — в журнале, не в ответе конвейеру.
+    return { ok: false, error: 'invalid url' }
+  }
+  if (!url.hostname) return { ok: false, error: 'invalid url' }
+
+  let addresses: string[]
+  try {
+    addresses = await resolveHostAddresses(url.hostname, opts.lookupImpl)
+  } catch (error) {
+    return {
+      ok: false,
+      error: `host not resolved: ${error instanceof Error ? error.message : String(error)}`,
+    }
+  }
+  if (!addresses.length) return { ok: false, error: 'host not resolved' }
+  const blocked = addresses.filter((address) => isPrivateAddress(address))
+  if (blocked.length) {
+    // Адрес не пишем в ответ целиком? Он и так из тела запроса — то есть от
+    // отправителя. Но и в журнал лучше без значения: там может быть адрес
+    // соседа по сети.
+    return { ok: false, error: 'blocked address (internal network)' }
+  }
+  return { ok: true, url }
+}
+
+/**
+ * Тело ответа — с потолком по размеру.
+ *
+ * Потолок проверяется ДВАЖДЫ: по объявленному `content-length` (быстрый путь) и
+ * по фактически прочитанному (единственный, которому можно верить: сервер
+ * может не объявить размер вовсе или объявить неверно).
+ */
+export const readBodyWithLimit = async (response: Response, maxBytes: number): Promise<Buffer> => {
+  const declared = Number(response.headers.get('content-length') ?? '')
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new Error(`too large: ${declared} bytes`)
+  }
+  if (!response.body) return Buffer.alloc(0)
+  const chunks: Buffer[] = []
+  let total = 0
+  for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+    const buf = Buffer.from(chunk)
+    total += buf.length
+    if (total > maxBytes) throw new Error(`too large: more than ${maxBytes} bytes`)
+    chunks.push(buf)
+  }
+  return Buffer.concat(chunks)
+}
+
+/** Расширение файла по MIME. */
+export const extFromMime = (mime: string): string =>
+  ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' })[mime] ?? 'jpg'
+
+export type DownloadedImage = {
+  data: Buffer
+  mime: string
+}
+
+/**
+ * Скачать картинку: проверить адрес, проверить размер, отдать байты.
+ *
+ * Отказ — не исключение наружу, а строка: приёмник кладёт её в `warnings`
+ * и продолжает приём поста (так же, как раньше на битой картинке).
+ */
+export const downloadImage = async (
+  raw: unknown,
+  opts: {
+    maxBytes?: number
+    timeoutMs?: number
+    lookupImpl?: (host: string) => Promise<string[]>
+    fetchImpl?: typeof fetch
+  } = {},
+): Promise<{ ok: true; image: DownloadedImage } | { ok: false; error: string }> => {
+  const checked = await checkImageUrl(raw, { lookupImpl: opts.lookupImpl })
+  if (!checked.ok) return { ok: false, error: checked.error }
+
+  const maxBytes = opts.maxBytes ?? MAX_IMAGE_BYTES
+  const timeoutMs = opts.timeoutMs ?? FETCH_TIMEOUT_MS
+  const doFetch = opts.fetchImpl ?? fetch
+
+  try {
+    const response = await doFetch(checked.url, { signal: AbortSignal.timeout(timeoutMs) })
+    if (!response.ok) return { ok: false, error: `HTTP ${response.status}` }
+    const mime = response.headers.get('content-type')?.split(';')[0]?.trim() || 'image/jpeg'
+    if (!mime.startsWith('image/')) return { ok: false, error: `not an image: ${mime}` }
+    const data = await readBodyWithLimit(response, maxBytes)
+    return { ok: true, image: { data, mime } }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'fetch failed' }
+  }
+}

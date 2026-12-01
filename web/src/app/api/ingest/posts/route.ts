@@ -14,6 +14,7 @@ import {
   writePost,
   type IncomingVideo,
 } from '../../../../lib/ingest'
+import { downloadImage, extFromMime, MAX_IMAGE_BYTES } from '../../../../lib/ingestImage'
 
 // Приёмник ВК-конвейера Сарафана (D-015, HITL Этап-2). Сайт — только приёмник:
 // Сарафан присылает пост POST'ом, сайт в ВК сам не ходит. Харвест вМалмыже.
@@ -54,8 +55,6 @@ import {
 type IncomingImage = string | { url: string; alt?: string }
 
 const MAX_IMAGES = 10
-const MAX_IMAGE_BYTES = 15 * 1024 * 1024
-const FETCH_TIMEOUT_MS = 20_000
 
 const mayPublish = (request: Request): boolean =>
   secretMatches(request.headers.get('x-publish-key') ?? '', process.env.INGEST_PUBLISH_KEY)
@@ -65,9 +64,6 @@ const isAuthorized = (request: Request): boolean => {
     request.headers.get('x-gateway-key') ?? request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? ''
   return secretMatches(given, process.env.INGEST_GATEWAY_KEY)
 }
-
-const extFromMime = (mime: string): string =>
-  ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' })[mime] ?? 'jpg'
 
 export async function POST(request: Request): Promise<NextResponse> {
   if (!process.env.INGEST_GATEWAY_KEY) {
@@ -134,23 +130,19 @@ export async function POST(request: Request): Promise<NextResponse> {
   for (const [index, image] of images.entries()) {
     const url = typeof image === 'string' ? image : image?.url
     const alt = typeof image === 'object' && image?.alt ? image.alt : title
-    if (!url || !/^https?:\/\//i.test(url)) {
-      warnings.push(`image ${index}: invalid url`)
+    // ⚠️ Адрес картинки задаёт конвейер, то есть он приходит из тела запроса.
+    // Раньше сервер скачивал ЛЮБОЙ адрес как есть: замерено на стенде 01.12 —
+    // `http://127.0.0.1:5432/` (своя БД) и `http://127.0.0.1:3101/` (сам сайт)
+    // действительно скачивались сервером. Теперь адрес проверяется ДО похода:
+    // внутренние адреса (loopback, частная сеть, link-local) — отказ.
+    // Подробности и граница защиты — в `lib/ingestImage.ts`.
+    const downloaded = await downloadImage(url, { maxBytes: MAX_IMAGE_BYTES })
+    if (!downloaded.ok) {
+      warnings.push(`image ${index}: ${downloaded.error}`)
       continue
     }
+    const { data, mime } = downloaded.image
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const mime = response.headers.get('content-type')?.split(';')[0]?.trim() || 'image/jpeg'
-      if (!mime.startsWith('image/')) throw new Error(`not an image: ${mime}`)
-      // Размер проверяем ДО скачивания: иначе тело уже лежит в памяти, и
-      // ограничение в 15 МБ не защищает процесс от файла в сотни мегабайт.
-      const declared = Number(response.headers.get('content-length') ?? '')
-      if (Number.isFinite(declared) && declared > MAX_IMAGE_BYTES) {
-        throw new Error(`too large: ${declared} bytes`)
-      }
-      const data = Buffer.from(await response.arrayBuffer())
-      if (data.length > MAX_IMAGE_BYTES) throw new Error(`too large: ${data.length} bytes`)
       const media = await payload.create({
         collection: 'media',
         data: { alt },
