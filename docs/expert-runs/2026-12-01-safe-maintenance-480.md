@@ -144,13 +144,16 @@
 
 ## 7. Приёмка
 
-- **PR:** «refactor: безопасное обслуживание — знак дома культуры, гонка приёмника, молчащие
-  страницы, мёртвый код (#480)», ветка `refactor/safe-maintenance-480` от свежего `origin/main`
-  (`5c22b65`).
-- **Гейт CI:** прогон `__CI_RUN__`, `__CI_STATUS__`. По выводу: gitleaks — утечек нет; lint — 0
-  errors, 25 warnings (те же, в миграциях); lint:css — чисто; typecheck — 0; **test — 235
-  passed (235)**; build — compiled successfully.
-- **Merge:** `gh pr merge --squash` **без `--delete-branch`** (грабля M237) → коммит `__MERGE__`.
+- **PR #158** — «refactor: безопасное обслуживание — знак дома культуры, гонка приёмника, молчащие
+  страницы, мёртвый код (#480)», ветка `refactor/safe-maintenance-480` от свежего
+  `origin/main` (`5c22b65`).
+- **Гейт CI:** прогон `46657972110`, `success`, 1 мин 13 с. По выводу: lint — 0 errors,
+  25 warnings (те же, в миграциях и logout-роуте); lint:css — чисто; typecheck — 0;
+  **test — 235 passed (235)**, из них 13 интеграционных против эфемерной БД; build — compiled
+  successfully, 30 страниц. (В логе контейнера видно `duplicate key value violates unique
+  constraint "posts_source_source_vk_post_id_idx"` — это **ожидаемо**: так интеграционный тест
+  воспроизводит гонку по ключу идемпотентности.)
+- **Merge:** `gh pr merge --squash` **без `--delete-branch`** (грабля M237) → коммит `69cf3b5`.
   Ветка снесена **сами** после мержа: `git branch -D` (squash-merge не даёт `-d`) →
   `git push origin --delete`.
 - **Линза:** **обновлена** — правило доступа коллекций `payloadServerUser` удалено (файл
