@@ -82,7 +82,8 @@ already exists`) — починено, см. находку ниже. PR #149 (�
 ### Следующая сессия (конкретный шаг)
 
 1. Начать с `/start`: синхронизация → почта brain → handoff → ре-триаж PENDING. Отсчёт — от
-   свежего `origin/main` (`dd9fe6b`).
+   свежего `origin/main` (`git fetch origin`, ветка от `origin/main`); merge-коммит PR #150 —
+   `e7828a8`.
 2. Взять следующий промт из корзины раздела и разобрать его по
    [`docs/INTAKE_PLAYBOOK.md`](INTAKE_PLAYBOOK.md); разборы — в `docs/expert-runs/`, индекс
    обновлять там же.
