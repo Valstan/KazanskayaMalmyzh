@@ -150,4 +150,57 @@ describe('programFaqJsonLd', () => {
 
     expect(faq.mainEntity[0].acceptedAnswer.text).toMatch(/не состоится/)
   })
+
+  // ⚠️ Правило «на несостоявшемся празднике обещаний о цене нет» дошло до FAQ
+  // только теперь. Сессия 27 убрала `offers` и `isAccessibleForFree` из
+  // разметки праздника, а вопрос «Платный ли вход на праздник?» продолжал
+  // отвечать «вход свободный» — то же обещание о цене, сказанное другими
+  // словами, в двух копиях (разметка и видимый блок страницы).
+  it('на отменённом празднике про вход не обещаем', async () => {
+    const { programFaqJsonLd } = await loadSeo(true)
+    const faq = programFaqJsonLd as { mainEntity: { name: string; acceptedAnswer: { text: string } }[] }
+
+    const price = faq.mainEntity.find((q) => /вход/i.test(q.name))
+    expect(price).toBeDefined()
+    expect(price!.acceptedAnswer.text).not.toMatch(/свободн/)
+  })
+
+  it('в разметке отменённого праздника нет ни одного обещания о цене', async () => {
+    const { programFaqJsonLd } = await loadSeo(true)
+
+    expect(JSON.stringify(programFaqJsonLd)).not.toMatch(/свободн/)
+    expect(JSON.stringify(programFaqJsonLd)).not.toMatch(/бесплатн/i)
+  })
+
+  it('при празднике в силе про вход сказано прямо', async () => {
+    const { programFaqJsonLd } = await loadSeo(false)
+    const faq = programFaqJsonLd as { mainEntity: { name: string; acceptedAnswer: { text: string } }[] }
+
+    const price = faq.mainEntity.find((q) => /вход/i.test(q.name))
+    expect(price).toBeDefined()
+    expect(price!.acceptedAnswer.text).toMatch(/свободн/)
+  })
+
+  // Видимый блок «Частые вопросы» на /program и разметка FAQPage берут один
+  // список — разойтись им больше негде. Раньше список был написан дважды.
+  it('видимый блок и разметка берут один и тот же список', async () => {
+    const { programFaq, programFaqJsonLd, programFaqAnswerText } = await loadSeo(true)
+
+    expect(programFaqJsonLd.mainEntity).toHaveLength(programFaq.length)
+    programFaq.forEach((item, index) => {
+      expect(programFaqJsonLd.mainEntity[index]!.name).toBe(item.question)
+      expect(programFaqJsonLd.mainEntity[index]!.acceptedAnswer.text).toBe(
+        programFaqAnswerText(item),
+      )
+    })
+  })
+
+  it('телефоны в ответе остаются текстом для разметки', async () => {
+    const { programFaq, programFaqAnswerText } = await loadSeo(true)
+    const participation = programFaq.find((item) => /карнавал/i.test(item.question))
+
+    expect(participation).toBeDefined()
+    expect(programFaqAnswerText(participation!)).toContain('(83347) 2‑22‑28')
+    expect(programFaqAnswerText(participation!)).not.toMatch(/tel:/)
+  })
 })

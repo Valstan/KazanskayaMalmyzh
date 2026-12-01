@@ -3,6 +3,9 @@
 import { useRouter } from 'next/navigation'
 import React, { useState } from 'react'
 
+import { missingFactKeys } from '../../../../lib/facts'
+import { deleteProfileOutcome } from '../../../../lib/profile'
+
 // Форма «мои данные» (пилот #386, D-178).
 //
 // Правило, ради которого всё затевалось: **спросить один раз**. В форме
@@ -10,9 +13,14 @@ import React, { useState } from 'react'
 // уже записано, лежит рядом отдельной строкой — и переспрашивается только по
 // явному «изменить», а не само.
 //
-// Значение «по васким данным» показываем честно: это заявление человека, а не
+// Значение «по вашим данным» показываем честно: это заявление человека, а не
 // подтверждённый факт, и подтвердить его может только источник (документ,
 // ведомство) — на сайте этого пока нет.
+//
+// ⚠️ Список недостающих вопросов берётся из `lib/facts.ts` (`missingFactKeys`) —
+// это каноническое правило «спросить один раз». Раньше оно было написано в
+// компоненте заново, а функция из реестра вопросов не звалась ниоткуда, кроме
+// тестов: две копии одного правила разъезжаются при первой же правке реестра.
 
 export type ProfileFactView = {
   key: string
@@ -42,8 +50,11 @@ export function ProfileFacts({
   const [editing, setEditing] = useState<string | null>(null)
   const [state, setState] = useState<'idle' | 'saving' | { error: string }>('idle')
 
-  const known = new Set(existing.map((fact) => fact.key))
-  const missing = questions.filter((question) => !known.has(question.key))
+  // «Спросить один раз»: недостающие вопросы — из канонического реестра.
+  const missingKeys = new Set<string>(
+    missingFactKeys(existing.map((fact) => ({ factKey: fact.key }))),
+  )
+  const missing = questions.filter((question) => missingKeys.has(question.key))
 
   const save = async (key: string, value: string) => {
     if (state === 'saving') return
@@ -72,11 +83,20 @@ export function ProfileFacts({
     // Подтверждение — здесь, а не на сервере: удаление профиля необратимо, и
     // «случайно нажал» — это нормальный сценарий, а не редкий.
     if (!window.confirm('Удалить профиль вместе с указанными данными? Это необратимо.')) return
+    setState('saving')
     try {
-      await fetch('/api/profile/delete', { method: 'POST' })
-    } finally {
+      const res = await fetch('/api/profile/delete', { method: 'POST' })
+      // Ответ сервера ОБЯЗАТЕЛЕН: раньше он не проверялся, и отказ (401 или 500)
+      // выглядел на странице как «профиль удалён» — а данные оставались.
+      const outcome = deleteProfileOutcome(res.status)
+      if (!outcome.deleted) {
+        setState({ error: outcome.error })
+        return
+      }
       router.push('/')
       router.refresh()
+    } catch {
+      setState({ error: 'Не получилось удалить профиль — проверьте соединение.' })
     }
   }
 
@@ -173,7 +193,7 @@ export function ProfileFacts({
           Удаляются все указанные данные и запись о посещении. Отменить нельзя. Выйти из аккаунта, не
           удаляя данные, — кнопкой «Выйти» в шапке.
         </p>
-        <button type="button" className="btn" onClick={removeProfile}>
+        <button type="button" className="btn" onClick={removeProfile} disabled={state === 'saving'}>
           Удалить профиль
         </button>
       </section>

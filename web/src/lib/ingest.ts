@@ -138,6 +138,26 @@ export const normalizeRubric = (raw: unknown, warnings: string[]): Rubric | unde
   return undefined
 }
 
+/**
+ * Дата из тела запроса — в коллекцию `posts`, поля `date` и `publishedAt`.
+ *
+ * ⚠️ Раньше эти два поля не проверялись вообще: `vkPostId`, `sourceUrl` и
+ * `title` приёмник проверял, а даты клал как есть. Мусорная строка (`date:
+ * "вчера"`) доходила до поля типа `date`, проверка поля её отвергала — и весь
+ * приём падал с 500 без внятного ответа конвейеру.
+ *
+ * Значение НЕ переписывается: принятая дата уходит в бату той же строкой, что
+ * прислали (иначе дата-only строка сдвинулась бы на сутки при разборе по
+ * часовому поясу). Отвергается только то, что не разбирается как дата.
+ */
+export const normalizeDate = (raw: unknown): string | undefined => {
+  if (typeof raw !== 'string') return undefined
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  if (Number.isNaN(new Date(trimmed).getTime())) return undefined
+  return trimmed
+}
+
 // Constant-time сравнение секрета из заголовка с ожидаемым. Пустой env —
 // «никого не пускать», а не «пускать всех».
 export const secretMatches = (given: string, expected: string | undefined): boolean => {
@@ -198,10 +218,12 @@ export type PostDataInput = {
 export const buildPostData = (input: PostDataInput) => ({
   ...(input.publish ? { _status: 'published' as const } : {}),
   title: input.title,
-  date: input.date || undefined,
+  // Даты проходят через `normalizeDate`: в коллекцию не попадает то, что не
+  // разбирается как дата (иначе — 500 на записи вместо внятного отказа).
+  date: normalizeDate(input.date),
   // Дата публикации = дата оригинала, если её прислали: иначе хук
   // populatePublishedAt проставит «сегодня», и старая новость выглядела бы свежей.
-  publishedAt: input.publishedAt || input.date || undefined,
+  publishedAt: normalizeDate(input.publishedAt) ?? normalizeDate(input.date),
   rubric: input.rubric,
   content:
     input.text || input.videos.length || input.mediaIds.length

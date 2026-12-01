@@ -64,7 +64,15 @@ export async function findPublishedPosts(limit = POSTS_PER_PAGE): Promise<PostCa
       depth: 1,
     })
     return res.docs.map(toCard)
-  } catch {
+  } catch (error) {
+    // Молчать здесь — задумка была «пустая БД (CI) — покажи заглушку». Но
+    // молчание же прятало и настоящую поломку: при упавшей базе лента
+    // выглядела как «новостей нет», а страница новости отдавала 404 — то есть
+    // сайт казался живым, а отдавал пустоту. Теперь отказ виден в журнале.
+    console.warn(
+      '[posts] лента новостей недоступна:',
+      error instanceof Error ? error.message : error,
+    )
     return []
   }
 }
@@ -79,7 +87,13 @@ export async function findPostBySlug(slug: string): Promise<Post | null> {
       depth: 1,
     })
     return res.docs[0] ?? null
-  } catch {
+  } catch (error) {
+    // Тот же случай, что и в ленте: молчание прятало упавшую базу, а человек
+    // видел «новость не найдена».
+    console.warn(
+      '[posts] новость не прочитана:',
+      error instanceof Error ? error.message : error,
+    )
     return null
   }
 }
