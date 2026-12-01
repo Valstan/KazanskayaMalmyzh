@@ -73,9 +73,11 @@
   источник данных: искать историю в Payload нельзя.
 - **Глобал (1):** `FestivalMap` — площадки и точки карты (`web/src/globals/`).
 - **Поля:** `web/src/fields/slug.ts`.
-- **Права доступа (8 правил, 9 файлов вместе с тестом):** `web/src/access/` — `adminOnly`, `adminOrEditor`, `adminOrSelf`,
-  `authenticatedOrPublished`, `anyone`, `payloadServerUser`, `visitorsOwnRecord`, `visitorFactsOwn`.
-  Последние два — «своя запись по `sub` из токена ЕСА»: без пароля, секции `auth` у `Visitors` нет.
+- **Права доступа (7 правил, 8 файлов вместе с тестом):** `web/src/access/` — `adminOnly`, `adminOrEditor`, `adminOrSelf`,
+  `authenticatedOrPublished`, `anyone`, `payloadServerUser`, `ownRecordBySub`.
+  Последнее — «своя запись по `sub` из токена ЕСА»: без пароля, секции `auth` у `Visitors` нет.
+  **Одно правило на обе коллекции** (`visitors`, `visitor-facts`): копии правила разъехались бы при
+  первой же правке, а в правиле доступа расхождение — это чужая запись или молча закрытая своя.
 - **Хуки (6):** `web/src/hooks/` — `populatePublishedAt`, `revalidatePost`, `revalidatePageDoc`,
   `revalidateGallery`, `revalidateEvent`, `revalidateFestivalMap`.
 - **Миграции (6):** `web/src/migrations/` — от `20260712_112526_initial` до
@@ -91,7 +93,7 @@
 | `years.ts` | Летопись годов: темы, абзацы, ссылки на фото |
 | `venues.ts` | Площадки: группировка, правила выбора иконки по названию |
 | `posts.ts`, `ingest.ts` | Лента новостей; приём ВК-постов (правило «ищем по `slug`/дате, а не по `id`») |
-| `notify.ts` | Подписка: адреса, подтверждение, отписка |
+| `notify.ts` | Подписка: адреса (**одно правило на форму и на коллекцию** `subscribers.email` — расходиться не могут), подтверждение, отписка |
 | `profile.ts`, `facts.ts` | Профиль жителя и факты о нём |
 | `seo.ts`, `sitemap.ts`, `safeRevalidate.ts` | Метаданные, карта сайта, безопасная ревалидация |
 | `imageCredits.ts`, `galleryPhotos.ts` | Реестры фото: Commons и фотоархив оргкомитета |
@@ -138,7 +140,7 @@
    + возврат CTA в меню (см. `AGENTS.md` §Режим сайта).
 2. **Данные → страница → кэш.** Правка в админке без хука оставляет старую страницу; хуки
    `revalidate*` — единственный путь сброса кэша.
-3. **Токен → права.** Права посетителя (`visitorsOwnRecord`, `visitorFactsOwn`) считаются по `sub`
+3. **Токен → права.** Права посетителя (`ownRecordBySub`) считаются по `sub`
    из проверенного `id_token`. Код, читающий `sub`, обязан идти через `lib/auth/oidc.ts`, а не через
    заголовок, которому поверил.
 4. **Секрет из комнаты — в рантайм.** `client_secret` ЕСА лежит в комнате КАРМАНА, сайт тянет его
@@ -213,7 +215,7 @@
 |---|---|---|
 | Коллекции | `web/src/collections/*.ts` | 9 |
 | Глобалы | `web/src/globals/*.ts` | 1 |
-| Права доступа | `web/src/access/*.ts` | 9 (8 правил + тест) |
+| Права доступа | `web/src/access/*.ts` | 8 (7 правил + тест) |
 | Хуки | `web/src/hooks/*.ts` | 6 |
 | Миграции | `web/src/migrations/*.ts` | 7 (6 миграций + `index.ts`) |
 | API-роуты | `web/src/app/api/**/route.ts` | 9 |

@@ -3,6 +3,8 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto'
 import { createRemoteJWKSet, jwtVerify } from 'jose'
 import type { JWTPayload } from 'jose'
 
+import { SITE_URL } from '../site'
+
 // ── OIDC-клиент ЕСА (Authorization Code + PKCE) ───────────────────────────────
 //
 // Рецепт — клиент портала вМалмыже.рф (web/src/lib/auth/oidc.ts, read-only,
@@ -149,10 +151,30 @@ export type OidcTransaction = { state: string; nonce: string; verifier: string; 
 
 // Гард open-redirect: только внутренний абсолютный путь ('/x…', не '//host',
 // не 'https://…'), разумной длины. Всё прочее → null (вернём на профиль).
+//
+// ⚠️ Управляющие символы — не «мелочь», а обход гарда (замерено 01.12 на
+// Node 24): URL-парсер (WHATWG) выбрасывает TAB/LF/CR из входа, поэтому
+// «/» + TAB + «/evil.example» после выбрасывания становится «//evil.example» —
+// то есть уход на чужой хост. Старый гард такой путь пропускал: строка
+// начиналась с «/», не начиналась с «//» и не содержала «\».
+//
+// Поэтому проверяем ДВАжды: отдельно — что в пути нет управляющих символов,
+// и отдельно — что итоговый адрес остаётся на НАШЕМ домене. Вторая проверка
+// выражена тем, что мы хотим (редирект не уходит с сайта), а не тем, как
+// устроен парсер URL: смена правил WHATWG не должна молча открыть дыру.
 export const sanitizeNextPath = (raw: string | null | undefined): string | null => {
   if (typeof raw !== 'string') return null
   if (raw.length < 2 || raw.length > 512) return null
   if (!raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return null
+  // C0-управляющие (включая TAB/LF/CR) и DEL — выбрасываются парсером URL.
+  if (/[\u0000-\u001F\u007F]/.test(raw)) return null
+  // Итоговый адрес обязан остаться на нашем хосте: это и есть смысл гарда.
+  try {
+    if (new URL(raw, SITE_URL).origin !== new URL(SITE_URL).origin) return null
+  } catch {
+    // SITE_URL не разбирается как URL — fail-closed: редирект не уводим.
+    return null
+  }
   return raw
 }
 

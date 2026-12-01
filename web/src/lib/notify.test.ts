@@ -7,10 +7,12 @@ import {
   buildConfirmEmail,
   clientIp,
   confirmUrl,
+  emailFieldRule,
   hashToken,
   HONEYPOT_FIELD,
   mintToken,
   normalizeEmail,
+  notifyPage,
   takeThrottleSlot,
   unsubscribeUrl,
   WINDOW_MS,
@@ -34,6 +36,53 @@ describe('normalizeEmail', () => {
 
   it('принимает IDN-адрес', () => {
     expect(normalizeEmail('иван@вмалмыже.рф')).toBe('иван@вмалмыже.рф')
+  })
+})
+
+// Правило адреса — одно на форму и на коллекцию `subscribers`. Пока правила
+// были разными (форма — мягко, Payload — только ASCII-домен), адрес вроде
+// `иван@вмалмыже.рф` проходил форму, а запись падала ValidationError'ом —
+// то есть 500 без объяснения (замерено 01.12 на Payload 3.90.1).
+describe('правило поля адреса', () => {
+  it('принимает всё, что принимает форма — иначе запись упадёт', () => {
+    const samples = [
+      'ivan@primer.ru',
+      'иван@вмалмыже.рф',
+      'Ivan@Primer.RU ',
+      'user.name+alias@example.co.uk',
+      'a_b-c@b.co',
+    ]
+    for (const sample of samples) {
+      expect(normalizeEmail(sample)).not.toBeNull()
+      expect(emailFieldRule(sample)).toBe(true)
+    }
+  })
+
+  it('мусор отвергает — и говорит почему, а не молча', () => {
+    expect(emailFieldRule('')).toBe('Почта обязательна')
+    expect(emailFieldRule('   ')).toBe('Почта обязательна')
+    expect(emailFieldRule(null)).toBe('Почта обязательна')
+    expect(emailFieldRule('без-собаки')).toBe('Почта не проходит проверку')
+    expect(emailFieldRule('a@b')).toBe('Почта не проходит проверку')
+    expect(emailFieldRule('x'.repeat(300))).toBe('Почта не проходит проверку')
+  })
+
+  it('встроенное правило Payload наш кириллический адрес не взяло бы — это и был корень 500', async () => {
+    const { validations } = await import('payload')
+    const idn = 'иван@вмалмыже.рф'
+    // Наше правило адрес берёт…
+    expect(emailFieldRule(idn)).toBe(true)
+    // …а встроенное `validations.email` (то, что Payload навешивал на поле
+    // `type: 'email'`) — нет: домен у него только ASCII. `as never` — потому
+    // что штатный вызов требует полного контекста запроса Payload'а.
+    const payloadRule = (value: string): unknown =>
+      validations.email(value, {
+        required: true,
+        siblingData: {},
+        req: { payload: { collections: {}, config: { collections: [] } }, t: (k: string) => k },
+      } as never)
+    expect(payloadRule(idn)).not.toBe(true)
+    expect(payloadRule('ivan@primer.ru')).toBe(true)
   })
 })
 
@@ -100,5 +149,17 @@ describe('buildConfirmEmail', () => {
     expect(text).toContain(unsubscribeUrl('https://example.invalid', token))
     expect(text).toContain('Письмо будет одно')
     expect(text).toContain('7 дней')
+  })
+})
+
+describe('страница ответа на ссылку из письма', () => {
+  it('одна разметка на оба роута: заголовок, текст и ссылка на главную', async () => {
+    const res = notifyPage('Готово', 'Позовём вас на ярмарку')
+    expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8')
+    const html = await res.text()
+    expect(html).toContain('<title>Готово</title>')
+    expect(html).toContain('<h1>Готово</h1>')
+    expect(html).toContain('Позовём вас на ярмарку')
+    expect(html).toContain('<a href="/">На главную</a>')
   })
 })

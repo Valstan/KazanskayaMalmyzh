@@ -2,6 +2,7 @@ import type { CollectionConfig } from 'payload'
 
 import { adminOnly } from '../access/adminOnly'
 import { adminOrEditor } from '../access/adminOrEditor'
+import { emailFieldRule } from '../lib/notify'
 
 // Список «позвать на дату» (вскрытие 08.10): посетитель оставляет почту, чтобы
 // получить ОДНО письмо, когда объявят дату Ярмарки 2027 года.
@@ -43,6 +44,11 @@ export const Subscribers: CollectionConfig<'subscribers'> = {
       required: true,
       unique: true,
       index: true,
+      // Правило адреса — то же, что и у формы (`lib/notify.ts`): одна проверка
+      // на форму и на базу. Без неё Payload подставлял свой `validations.email`
+      // (только ASCII-домен), и адрес, который форма принимала, падал при
+      // записи 500-кой. Тип поля остаётся `email` — колонка в БД не меняется.
+      validate: emailFieldRule,
     },
     {
       name: 'status',
