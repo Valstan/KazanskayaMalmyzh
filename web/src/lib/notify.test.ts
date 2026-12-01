@@ -20,6 +20,7 @@ import {
   throttleGuard,
   unsubscribeUrl,
   WINDOW_MS,
+  THROTTLE_MAX_KEYS,
   type SubscriberFinder,
   type SubscriberUpdater,
 } from './notify'
@@ -120,6 +121,66 @@ describe('takeThrottleSlot', () => {
     for (let i = 0; i < 5; i++) takeThrottleSlot(store, 'a', 0)
     expect(takeThrottleSlot(store, 'b', 0)).toBe(true)
     expect(takeThrottleSlot(store, 'a', 0)).toBe(false)
+  })
+})
+
+// ⚠️ ПАМЯТЬ СТОРА (замер 01.12, промт КАРМАНА #524). Ключ стора — первый
+// элемент `X-Forwarded-For`, то есть задаётся клиентом, и число ключей ничем
+// не ограничено. Раньше ключ ещё и никогда не удалялся из `Map` — стор рос
+// монотонно и навсегда, а на страницах письма троттлинг срабатывает ДО
+// проверки токена (то есть стоит ноль усилий).
+describe('память стора троттлинга', () => {
+  it('протухшие ключи освобождаются: ключ без попыток в окне равносилен отсутствующему', () => {
+    const store = new Map<string, number[]>()
+    takeThrottleSlot(store, 'ip-1', 0)
+    takeThrottleSlot(store, 'ip-2', 0)
+    expect(store.size).toBe(2)
+    // Через окно попыток нет ни у кого — хранить нечего.
+    takeThrottleSlot(store, 'ip-3', WINDOW_MS + 1)
+    expect(store.size).toBe(1)
+    expect(store.has('ip-1')).toBe(false)
+    expect(store.has('ip-2')).toBe(false)
+    expect(store.has('ip-3')).toBe(true)
+  })
+
+  it('уборка не меняет ничьих прав: ключ с окрыми попытками лимит держит', () => {
+    const store = new Map<string, number[]>()
+    for (let i = 0; i < 5; i++) takeThrottleSlot(store, 'ip', 0)
+    expect(takeThrottleSlot(store, 'ip', WINDOW_MS + 1)).toBe(true)
+    // А вот ключ, чьи попытки вышли из окна, снова пуст — лимит с нуля.
+    for (let i = 0; i < 5; i++) takeThrottleSlot(store, 'ip', WINDOW_MS + 1)
+    expect(takeThrottleSlot(store, 'ip', WINDOW_MS + 1)).toBe(false)
+  })
+
+  it('число ключей ограничено потолком', () => {
+    const store = new Map<string, number[]>()
+    const many = THROTTLE_MAX_KEYS + 500
+    for (let i = 0; i < many; i++) takeThrottleSlot(store, `ip-${i}`, 0)
+    expect(store.size).toBeLessThanOrEqual(THROTTLE_MAX_KEYS)
+  })
+
+  it('до потолка поведение прежнее: никого не вытесняем, лимиты держатся', () => {
+    // ⚠️ Это и есть главная гарантия: пока ключей меньше потолка (то есть при
+    // честном трафике), ни один ключ не вытесняется и поведение троттлинга
+    // ровно прежнее.
+    const store = new Map<string, number[]>()
+    for (let i = 0; i < 100; i++) takeThrottleSlot(store, `ip-${i}`, 0)
+    expect(store.size).toBe(100)
+    for (let i = 0; i < 5; i++) takeThrottleSlot(store, 'ip-0', 0)
+    expect(takeThrottleSlot(store, 'ip-0', 0)).toBe(false)
+  })
+
+  it('при переполнении вытесняется самый давний ключ', () => {
+    const store = new Map<string, number[]>()
+    takeThrottleSlot(store, 'давно-проходил', 0)
+    let last = ''
+    for (let i = 0; i < THROTTLE_MAX_KEYS + 50; i++) {
+      last = `свежий-${i}`
+      takeThrottleSlot(store, last, 1000)
+    }
+    expect(store.has('давно-проходил')).toBe(false)
+    expect(store.has(last)).toBe(true)
+    expect(store.size).toBeLessThanOrEqual(THROTTLE_MAX_KEYS)
   })
 })
 

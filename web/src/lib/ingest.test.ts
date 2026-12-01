@@ -6,6 +6,7 @@ import {
   buildUpdateData,
   discardMedia,
   findExistingPost,
+  gatewayKeyFromHeaders,
   isPublished,
   normalizeDate,
   normalizeRubric,
@@ -36,6 +37,48 @@ describe('публикация: _status, а не только draft', () => {
   })
   it('publish=false не проставляет _status — остаётся черновик', () => {
     expect(buildPostData({ ...base, publish: false })).not.toHaveProperty('_status')
+  })
+})
+
+describe('ключ доставки из заголовков', () => {
+  const headers = (map: Record<string, string>) => ({
+    get: (name: string) => map[name.toLowerCase()] ?? null,
+  })
+
+  it('берёт X-Gateway-Key', () => {
+    expect(gatewayKeyFromHeaders(headers({ 'x-gateway-key': 'настоящий' }))).toBe('настоящий')
+  })
+
+  it('берёт Authorization: Bearer', () => {
+    expect(gatewayKeyFromHeaders(headers({ authorization: 'Bearer настоящий' }))).toBe('настоящий')
+  })
+
+  it('пустой X-Gateway-Key НЕ перекрывает валидный Bearer', () => {
+    // ⚠️ Замер 01.12: заголовки равнозначны («X-Gateway-Key (или Bearer)»), а
+    // читались через `??`, который срабатывает только на null. Пустой
+    // заголовок — это '', то есть не null, и он перекрывал правильный ключ:
+    // запрос отвечал 401.
+    expect(gatewayKeyFromHeaders(headers({ 'x-gateway-key': '', authorization: 'Bearer настоящий' }))).toBe(
+      'настоящий',
+    )
+    expect(gatewayKeyFromHeaders(headers({ 'x-gateway-key': '   ', authorization: 'Bearer настоящий' }))).toBe(
+      'настоящий',
+    )
+  })
+
+  it('пустой X-Gateway-Key без Bearer — ключа нет', () => {
+    expect(gatewayKeyFromHeaders(headers({ 'x-gateway-key': '' }))).toBe('')
+    expect(gatewayKeyFromHeaders(headers({}))).toBe('')
+  })
+
+  it('значение не подрезается и не переписывается — сравнение побайтовое', () => {
+    expect(gatewayKeyFromHeaders(headers({ 'x-gateway-key': ' ключ ' }))).toBe(' ключ ')
+    expect(secretMatches(gatewayKeyFromHeaders(headers({ 'x-gateway-key': ' ключ ' })), 'ключ')).toBe(false)
+  })
+
+  it('Bearer без ключа и не-Bearer схема — ключа нет', () => {
+    expect(gatewayKeyFromHeaders(headers({ authorization: 'Bearer ' }))).toBe('')
+    expect(gatewayKeyFromHeaders(headers({ authorization: 'Basic abc' }))).toBe('Basic abc')
   })
 })
 

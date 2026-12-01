@@ -40,6 +40,42 @@ export const SESSION_COOKIE_ATTRS = {
 } as const
 
 /**
+ * Гасит cookie тем же набором атрибутов, что и ставила.
+ *
+ * ⚠️ ПОЧЕМУ НЕ `res.cookies.delete(...)` (замер 01.12, промт КАРМАНА #524).
+ * `ResponseCookies.delete()` в Next 16 выдаёт заголовок
+ * `Set-Cookie: <имя>=; Path=/; Expires=Thu, 01 Jan 1970 …` — **без `Secure`**.
+ * Cookie с префиксом `__Host-` браузер принимает только при `Secure`, `Path=/`
+ * и без `Domain` (RFC 6265bis §5.3); иначе он обязан весь заголовок
+ * проигнорировать. Значит `delete()` для наших cookie **не гасит ничего** —
+ * транзакционная cookie входа живёт до конца своего срока, хотя код на это
+ * рассчитывает.
+ *
+ * Замерено (next 16.4.5):
+ *   delete() → `__Host-kazanskaya_esa_tx=; Path=/; Expires=Thu, 01 Jan 1970 …`
+ *   set(…, maxAge: 0) → `…; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=lax`
+ *
+ * Правило «гасим тем же набором атрибутов, что и ставили» в проекте уже было
+ * написано (`app/api/profile/delete/route.ts`), но в трёх местах это было
+ * написано по-разному, и одно из них правило нарушало. Теперь правило одно и
+ * живёт здесь.
+ */
+export const clearAuthCookie = (
+  res: {
+    cookies: {
+      set: (
+        name: string,
+        value: string,
+        options: typeof SESSION_COOKIE_ATTRS & { maxAge: number },
+      ) => unknown
+    }
+  },
+  name: string,
+): void => {
+  res.cookies.set(name, '', { ...SESSION_COOKIE_ATTRS, maxAge: 0 })
+}
+
+/**
  * Значение cookie — в Next 15+ это ОБЪЕКТ `{ name, value }`, а не строка.
  *
  * Раньше `cookies().get()` отдавал строку, и код (и его тесты) ждали именно
