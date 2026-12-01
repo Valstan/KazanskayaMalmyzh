@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { esaEnv } from '../../../../../lib/auth/env'
 import { buildEndSessionUrl, getDiscovery } from '../../../../../lib/auth/oidc'
-import { SESSION_COOKIE, SESSION_COOKIE_ATTRS } from '../../../../../lib/auth/session'
+import { clearAuthCookie, SESSION_COOKIE } from '../../../../../lib/auth/session'
 import { SITE_URL } from '../../../../../lib/site'
 
 // GET /api/auth/esa/logout — выход.
@@ -33,6 +33,6 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
 
   const res = NextResponse.redirect(out ?? home.toString(), 302)
-  res.cookies.set(SESSION_COOKIE, '', { ...SESSION_COOKIE_ATTRS, maxAge: 0 })
+  clearAuthCookie(res, SESSION_COOKIE)
   return res
 }

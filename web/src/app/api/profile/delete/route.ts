@@ -3,7 +3,7 @@ import { getPayload } from 'payload'
 
 import config from '@payload-config'
 
-import { SESSION_COOKIE, SESSION_COOKIE_ATTRS, readSessionFromRequest } from '../../../../lib/auth/session'
+import { clearAuthCookie, SESSION_COOKIE, readSessionFromRequest } from '../../../../lib/auth/session'
 import { deleteProfile } from '../../../../lib/profile'
 
 // POST /api/profile/delete — удалить профиль.
@@ -27,6 +27,6 @@ export async function POST(req: NextRequest): Promise<Response> {
   await deleteProfile(payload, session.sub)
 
   const res = NextResponse.json({ ok: true })
-  res.cookies.set(SESSION_COOKIE, '', { ...SESSION_COOKIE_ATTRS, maxAge: 0 })
+  clearAuthCookie(res, SESSION_COOKIE)
   return res
 }

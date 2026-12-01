@@ -11,6 +11,7 @@ import {
   verifyIdToken,
 } from '../../../../../lib/auth/oidc'
 import {
+  clearAuthCookie,
   SESSION_COOKIE,
   SESSION_COOKIE_ATTRS,
   SESSION_MAX_AGE_S,
@@ -41,7 +42,11 @@ export async function GET(req: NextRequest): Promise<Response> {
   const fail = (reason: string): Response => {
     console.error(`[auth/callback] отказ: ${reason}`)
     const res = NextResponse.redirect(new URL('/profile?auth=failed', SITE_URL), 302)
-    res.cookies.delete(TX_COOKIE)
+    // Гасим транзакционную cookie ПРАВИЛЬНЫМ способом: `cookies.delete()` для
+    // cookie с префиксом `__Host-` без `Secure` браузером отвергается целиком,
+    // то есть транзакция входа осталась бы жить до конца своего срока.
+    // Подробности и замер — в `lib/auth/session.ts` → `clearAuthCookie`.
+    clearAuthCookie(res, TX_COOKIE)
     return res
   }
 
@@ -89,7 +94,7 @@ export async function GET(req: NextRequest): Promise<Response> {
 
     const session = sessionFromClaims(claims, Math.floor(Date.now() / 1000))
     const res = NextResponse.redirect(new URL(tx.next ?? '/profile', SITE_URL), 302)
-    res.cookies.delete(TX_COOKIE)
+    clearAuthCookie(res, TX_COOKIE)
     res.cookies.set(SESSION_COOKIE, sealSession(session, secret), {
       ...SESSION_COOKIE_ATTRS,
       maxAge: SESSION_MAX_AGE_S,

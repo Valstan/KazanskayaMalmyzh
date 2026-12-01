@@ -51,6 +51,62 @@ export const SUBSCRIBE_LIMIT = 5
 export const WINDOW_MS = 60 * 60 * 1000
 
 /**
+ * Потолок на число ключей в сторе троттлинга.
+ *
+ * ⚠️ ПОЧЕМУ ПОТОЛОК (замер 01.12, промт КАРМАНА #524). Ключ стора — это
+ * `clientIp`, то есть ПЕРВЫЙ элемент `X-Forwarded-For`: значение, которое
+ * задаёт клиент (nginx дописывает реальный адрес в конец списка). Число ключей
+ * ничем не ограничено, а раньше ключ вообще никогда не удалялся из `Map` — то
+ * есть стор рос монотонно и навсегда. На страницах письма троттлинг срабатывает
+ * ДО проверки токена, то есть стоит ноль усилий: тысячи запросов с разными
+ * подделёнными адресами — и память процесса растёт на боксе, который делится с
+ * соседями.
+ *
+ * Потолок выбран с запасом: честный трафик (десятки адресов) до него не
+ * доходит, а рост памяти становится ограниченным.
+ */
+export const THROTTLE_MAX_KEYS = 5_000
+
+/**
+ * Уборка стора: протухшие ключи — прочь, при переполнении — вытесняем самые
+ * старые.
+ *
+ * ⚠️ Протухший ключ (все отметки вне окна) равносилен отсутствующему: по нему
+ * и так ноль попыток в окне. Поэтому его удаление НЕ меняет ничьих прав — это
+ * чистка памяти, а не изменение поведения.
+ *
+ * Вытеснение при переполнении — единственное место, где чьи-то права могут
+ * измениться: вытесненный ключ теряет историю и получает свежий лимит. Поэтому
+ * потолок большой, а вытесняется самый старый ключ (самый давний последний
+ * заход), и ключ текущего запроса не вытесняется никогда.
+ */
+export const pruneThrottleStore = (
+  store: ThrottleStore,
+  now: number,
+  windowMs: number = WINDOW_MS,
+  keepKey?: string,
+): void => {
+  for (const [key, stamps] of store) {
+    if (stamps.length === 0) {
+      store.delete(key)
+      continue
+    }
+    // Отметки добавляются по возрастанию времени, поэтому последняя — самая
+    // свежая. Если и она вне окна, то вне окна все: ключ удаляем целиком.
+    const last = stamps[stamps.length - 1] as number
+    if (now - last >= windowMs) store.delete(key)
+  }
+  if (store.size < THROTTLE_MAX_KEYS) return
+  const oldestFirst = [...store.entries()]
+    .filter(([key]) => key !== keepKey)
+    .sort((a, b) => (a[1][a[1].length - 1] as number) - (b[1][b[1].length - 1] as number))
+  for (const [key] of oldestFirst) {
+    if (store.size < THROTTLE_MAX_KEYS) break
+    store.delete(key)
+  }
+}
+
+/**
  * Возвращает `true`, если попытка влезает в лимит, и фиксирует её.
  * `now` инжектится ради тестов; в проде — `Date.now()`.
  */
@@ -61,6 +117,8 @@ export const takeThrottleSlot = (
   limit: number = SUBSCRIBE_LIMIT,
   windowMs: number = WINDOW_MS,
 ): boolean => {
+  // Уборка — до проверки: ключи без попыток в окне память не держат.
+  pruneThrottleStore(store, now, windowMs, key)
   const fresh = (store.get(key) ?? []).filter((ts) => now - ts < windowMs)
   if (fresh.length >= limit) {
     store.set(key, fresh)
@@ -116,7 +174,14 @@ export const findSubscriberByToken = async (
   return found.docs[0] as SubscriberRow | undefined
 }
 
-/** IP для троттлинга: первый из X-Forwarded-For, иначе общая корзина. */
+/**
+ * IP для троттлинга: первый из X-Forwarded-For, иначе общая корзина.
+ *
+ * ⚠️ Первый элемент списка задаёт клиент (nginx дописывает реальный адрес в
+ * конец), то есть доверия к нему нет — вопрос доверия к заголовку открыт и ждёт
+ * замера на боксе (пункт в `docs/PENDING_FOLLOWUPS.md`). Здесь он закрыт со
+ * стороны памяти: стор ограничен по числу ключей (см. `THROTTLE_MAX_KEYS`).
+ */
 export const clientIp = (forwardedFor: string | null): string => {
   const first = (forwardedFor ?? '').split(',')[0]?.trim() ?? ''
   if (!first || first.length > 64) return 'unknown'

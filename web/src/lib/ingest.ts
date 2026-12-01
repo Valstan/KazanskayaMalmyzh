@@ -169,6 +169,33 @@ export const secretMatches = (given: string, expected: string | undefined): bool
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
+/**
+ * Ключ доставки из заголовков запроса: `X-Gateway-Key` ИЛИ `Authorization`.
+ *
+ * ⚠️ ПОЧЕМУ ОТДЕЛЬНАЯ ФУНКЦИЯ (замер 01.12, промт КАРМАНА #524). Заголовки
+ * равнозначны по контракту маршрута («X-Gateway-Key (или Bearer)»), а читались
+ * так: `headers.get('x-gateway-key') ?? …`. `??` срабатывает только на
+ * `null`/`undefined`, а ПУСТОЙ заголовок — это `''`, то есть не `null`. Пустой
+ * `X-Gateway-Key` перекрывал валидный `Authorization: Bearer …`, и запрос с
+ * правильным ключом отвечал 401.
+ *
+ * Значение не подрезается и не переписывается: сравнение секрета — побайтовое
+ * (`secretMatches`), и «ключ с пробелами» должен отвергаться так же, как
+ * раньше. Меняется только ВЫБОР источника: пустой заголовок — это «источника
+ * нет», а не «источник есть и пустой».
+ */
+export const gatewayKeyFromHeaders = (headers: {
+  get: (name: string) => string | null
+}): string => {
+  const direct = headers.get('x-gateway-key')
+  if (direct !== null && direct.trim() !== '') return direct
+  const auth = headers.get('authorization')
+  if (auth === null) return ''
+  // Раньше: `headers.get('authorization')?.replace(/^Bearer\s+/i, '')` —
+  // то есть «Bearer <ключ» даёт ключ, а голое значение тоже принимается.
+  return auth.replace(/^Bearer\s+/i, '')
+}
+
 // Поиск уже принятого поста по ключу идемпотентности.
 //
 // ⚠️ Намеренно БЕЗ `draft: true`, и это не упущение, а класс G320. `find` с этим

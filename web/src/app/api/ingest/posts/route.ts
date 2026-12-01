@@ -6,6 +6,7 @@ import {
   buildPostData,
   discardMedia,
   findExistingPost,
+  gatewayKeyFromHeaders,
   isPublished,
   normalizeDate,
   normalizeRubric,
@@ -60,9 +61,11 @@ const mayPublish = (request: Request): boolean =>
   secretMatches(request.headers.get('x-publish-key') ?? '', process.env.INGEST_PUBLISH_KEY)
 
 const isAuthorized = (request: Request): boolean => {
-  const given =
-    request.headers.get('x-gateway-key') ?? request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? ''
-  return secretMatches(given, process.env.INGEST_GATEWAY_KEY)
+  // Заголовки равнозначны: «X-Gateway-Key (или Bearer)». Источник выбирается
+  // в `lib/ingest.ts` → `gatewayKeyFromHeaders`: пустой `X-Gateway-Key` — это
+  // «источника нет», а не «источник есть и пустой», поэтому он не перекрывает
+  // валидный `Authorization: Bearer …` (замер 01.12).
+  return secretMatches(gatewayKeyFromHeaders(request.headers), process.env.INGEST_GATEWAY_KEY)
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
