@@ -1,16 +1,21 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import {
   buildContent,
   buildPostData,
+  buildUpdateData,
+  discardMedia,
   findExistingPost,
   isPublished,
   normalizeDate,
   normalizeRubric,
   normalizeVideos,
   secretMatches,
+  writePost,
   type ExistingPost,
+  type MediaStore,
   type PostFinder,
+  type PostStore,
 } from './ingest'
 
 // Тесты по следам двух багов вМалмыже (03.08), проехавших через зелёные lint и
@@ -183,5 +188,165 @@ describe('поиск принятого поста: читаем запись, �
   it('ничего не найдено — undefined, пост будет создан', async () => {
     const { payload } = finderReturning([])
     expect(await findExistingPost(payload, '-1_4')).toBeUndefined()
+  })
+})
+
+// Гонка по ключу идемпотентности `source.vkPostId`: два одинаковых запроса
+// конвейера проходят проверку «есть ли такой пост» одновременно, и второй
+// упирается в уникальный индекс. Раньше это уходило наружу (500 конвейеру и
+// ретрай), хотя по контракту приёмника повтор того же vkPostId не дублирует,
+// а обновляет.
+const uniqueViolation = {
+  name: 'ValidationError',
+  message: 'The following field is invalid: ',
+  data: {
+    collection: 'posts',
+    errors: [{ message: 'Value must be unique', path: null, tableName: 'posts' }],
+  },
+}
+
+describe('запись поста: гонка по ключу идемпотентности', () => {
+  const data = buildPostData({ ...base, publish: false })
+
+  const store = (over: Partial<PostStore>): PostStore => ({
+    find: async () => ({ docs: [] }),
+    create: async () => ({ id: 1 }),
+    update: async (args) => ({ id: args.id }),
+    ...over,
+  })
+
+  it('пост создан — создан', async () => {
+    const outcome = await writePost(store({}), {
+      existing: undefined,
+      data,
+      publish: false,
+      mediaIds: [],
+    })
+    expect(outcome).toEqual({ kind: 'created', id: 1 })
+  })
+
+  it('гонка: пост, созданный параллельным запросом, обновляется, а не роняет приём', async () => {
+    const updated: number[] = []
+    const outcome = await writePost(
+      store({
+        create: async () => {
+          throw uniqueViolation
+        },
+        find: async () => ({ docs: [{ id: 42, _status: 'draft' }] }),
+        update: async (args) => {
+          updated.push(Number(args.id))
+          return { id: args.id }
+        },
+      }),
+      { existing: undefined, data, publish: false, mediaIds: [] },
+    )
+
+    expect(outcome).toEqual({ kind: 'updated', id: 42 })
+    expect(updated).toEqual([42])
+  })
+
+  it('гонка: опубликованный параллельным запросом пост не трогаем', async () => {
+    const outcome = await writePost(
+      store({
+        create: async () => {
+          throw uniqueViolation
+        },
+        find: async () => ({ docs: [{ id: 42, _status: 'published' }] }),
+      }),
+      { existing: undefined, data, publish: false, mediaIds: [] },
+    )
+
+    expect(outcome).toEqual({ kind: 'skipped', id: 42 })
+  })
+
+  it('отказ не про уникальный индекс уходит наружу — молчать нельзя', async () => {
+    const boom = new Error('база недоступна')
+    await expect(
+      writePost(
+        store({
+          create: async () => {
+            throw boom
+          },
+        }),
+        { existing: undefined, data, publish: false, mediaIds: [] },
+      ),
+    ).rejects.toThrow('база недоступна')
+  })
+
+  it('уникальный индекс, а поста нет — отказ уходит наружу', async () => {
+    await expect(
+      writePost(
+        store({
+          create: async () => {
+            throw uniqueViolation
+          },
+        }),
+        { existing: undefined, data, publish: false, mediaIds: [] },
+      ),
+    ).rejects.toBe(uniqueViolation)
+  })
+
+  it('опубликованный пост приёмник не трогает', async () => {
+    const outcome = await writePost(store({}), {
+      existing: { id: 7, _status: 'published' },
+      data,
+      publish: false,
+      mediaIds: [],
+    })
+    expect(outcome).toEqual({ kind: 'skipped', id: 7 })
+  })
+})
+
+describe('данные обновления поста', () => {
+  const data = buildPostData({ ...base, publish: false })
+
+  it('рубрика редактора не перезаписывается', () => {
+    const update = buildUpdateData(data, { id: 1, rubric: 'culture' }, 'other', [])
+    expect(update.rubric).toBeUndefined()
+  })
+
+  it('пустая рубрика дозаполняется', () => {
+    const update = buildUpdateData(data, { id: 1 }, 'other', [])
+    expect(update.rubric).toBe('other')
+  })
+
+  it('без новых медиа обложка и галерея не трогаются', () => {
+    const update = buildUpdateData(data, { id: 1 }, undefined, [])
+    expect(update.cover).toBeUndefined()
+    expect(update.gallery).toBeUndefined()
+  })
+
+  it('с новыми медиа обложка и галерея ставятся', () => {
+    // Данные поста уже собраны с медиа (buildPostData) — обновление их не теряет.
+    const withMedia = buildPostData({ ...base, publish: false, mediaIds: [5, 6] })
+    const update = buildUpdateData(withMedia, { id: 1 }, undefined, [5, 6])
+    expect(update.cover).toBe(5)
+    expect(update.gallery).toEqual([5, 6])
+  })
+})
+
+describe('откат переложенных файлов', () => {
+  it('медиа без поста удаляется', async () => {
+    const deleted: number[] = []
+    const media: MediaStore = {
+      delete: async (args) => {
+        deleted.push(args.id)
+        return {}
+      },
+    }
+    await discardMedia(media, [5, 6])
+    expect(deleted).toEqual([5, 6])
+  })
+
+  it('неудачное удаление не роняет приём и видно в журнале', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const media: MediaStore = {
+      delete: async () => {
+        throw new Error('файл занят')
+      },
+    }
+    await expect(discardMedia(media, [5])).resolves.toBeUndefined()
+    expect(warn).toHaveBeenCalledOnce()
+    warn.mockRestore()
   })
 })

@@ -1,7 +1,7 @@
 import type { CollectionConfig } from 'payload'
 
 import { ownRecordBySub } from '../access/ownRecord'
-import { payloadServerField } from '../access/payloadServerUser'
+import { payloadServerField } from '../access/payloadServerField'
 
 // Факты о жителе (пилот #386, D-178): то, что человек назвал о себе ОДИН раз.
 //

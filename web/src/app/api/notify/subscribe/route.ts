@@ -2,6 +2,7 @@ import { getPayload, ValidationError, type Payload } from 'payload'
 import { NextResponse } from 'next/server'
 
 import config from '@payload-config'
+import { isUniqueViolation } from '../../../../lib/dbErrors'
 import {
   buildConfirmEmail,
   clientIp,
@@ -85,17 +86,23 @@ export async function POST(request: Request): Promise<NextResponse> {
       createdId = created.id
     }
   } catch (err) {
-    // Отказ проверки поля — это ввод посетителя, а не поломка сервера: отвечаем
-    // 400, а не 500. Раньше такое исключение уходило наружу, и человек на
-    // ровном месте видел «ошибка сервера» вместо ответа про адрес.
-    if (err instanceof ValidationError) {
+    // ⚠️ Гонка и отказ проверки поля приходят в Payload ОДНИМ КЛАССОМ
+    // (`ValidationError`) и различаются только содержимым `data.errors`. Поэтому
+    // уникальный индекс проверяем ПЕРВЫМ: раньше порядок был обратный, и гонка
+    // (адрес уже есть) отвечала человеку «invalid-email» — то есть говорила,
+    // что его адрес негодный, хотя он вполне годный. Ветка «гонка» в этом
+    // маршруте была недостижимой.
+    const unique = isUniqueViolation(err, 'subscribers')
+    if (!unique && err instanceof ValidationError) {
+      // Отказ проверки поля — это ввод посетителя, а не поломка сервера: отвечаем
+      // 400, а не 500. Раньше такое исключение уходило наружу, и человек на
+      // ровном месте видел «ошибка сервера» вместо ответа про адрес.
       console.error(`[notify/subscribe] адрес отвергнут проверкой поля: ${err.message}`)
       return NextResponse.json({ error: 'invalid-email' }, { status: 400 })
     }
-    // Гонка: параллельная заявка с тем же адресом успела создать строку раньше,
-    // и уникальный индекс отверг нашу вставку. Это не поломка, а «уже есть»:
-    // работаем как с повторной заявкой — поворачиваем токен. Если строки нет
-    // (отказ базы, а не гонка) — отдаём исходную ошибку наружу, не прячем.
+    // Гонка (уникальный индекс) или отказ базы: если строка есть — работаем как
+    // с повторной заявкой, поворачиваем токен. Если строки нет (отказ базы, а не
+    // гонка) — отдаём исходную ошибку наружу, не прячем.
     const raced = await findSubscriber(payload, email).catch(() => undefined)
     if (!raced) throw err
     if (raced.status === 'confirmed') return NextResponse.json({ ok: true })

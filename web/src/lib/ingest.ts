@@ -3,6 +3,8 @@ import { randomBytes, timingSafeEqual } from 'crypto'
 // Только тип: рантайма не добавляет, файл по-прежнему проверяется тестами без БД.
 import type { Where } from 'payload'
 
+import { isUniqueViolation } from './dbErrors'
+
 // Чистая логика приёмника ВК-конвейера, вынесенная из route.ts, чтобы её можно
 // было проверить тестами без БД и HTTP. Харвест вМалмыже (их два бага 03.08
 // проехали через зелёные lint и typecheck: `draft: false` не публикует —
@@ -198,6 +200,126 @@ export const findExistingPost = async (payload: PostFinder, vkPostId: string): P
 // Опубликованный пост приёмник не трогает: после публикации его правят руками,
 // и повторная присылка того же vkPostId затёрла бы эти правки.
 export const isPublished = (post: ExistingPost): boolean => post._status === 'published'
+
+// Тело документа для payload.create/update.
+export type PostData = ReturnType<typeof buildPostData>
+
+// Данные обновления существующего поста.
+//   • рубрика принадлежит редактору: если она уже есть — не перезаписываем;
+//   • без новых медиа обложку и галерею не трогаем (`undefined` в Payload —
+//     это «оставить как есть», а `null` — «затереть»).
+export const buildUpdateData = (
+  data: PostData,
+  post: ExistingPost,
+  rubric: Rubric | undefined,
+  mediaIds: number[],
+): PostData => ({
+  ...data,
+  rubric: post.rubric ? undefined : rubric,
+  ...(mediaIds.length ? {} : { cover: undefined, gallery: undefined }),
+})
+
+// Минимум от payload, который нужен записи поста: так гонку можно проверить
+// тестом без БД (как `VisitorStore` в `lib/profile.ts`).
+export type PostStore = {
+  find: (args: { collection: 'posts'; where: Where; limit: number }) => Promise<{ docs: ExistingPost[] }>
+  create: (args: { collection: 'posts'; data: PostData; draft: boolean }) => Promise<{ id: number | string }>
+  update: (args: {
+    collection: 'posts'
+    id: number | string
+    data: PostData
+    draft: boolean
+  }) => Promise<{ id: number | string }>
+}
+
+export type PostWriteOutcome =
+  | { kind: 'created'; id: number | string }
+  | { kind: 'updated'; id: number | string }
+  /** Пост опубликован — приёмник его не трогает (см. `isPublished`). */
+  | { kind: 'skipped'; id: number | string }
+
+/**
+ * Запись поста с защитой от гонки по ключу идемпотентности.
+ *
+ * ⚠️ ГОНКА. Ключ `source.vkPostId` уникален, а запись создаёт приёмник. Два
+ * одинаковых запроса от конвейера (повтор доставки, ретрай после сети) могут
+ * пройти проверку «есть ли такой пост» одновременно — тогда второй упрётся в
+ * уникальный индекс. Раньше этот отказ уходил наружу: конвейер получал 500 и
+ * ретраил, то есть успешная доставка выглядела как поломка. И переложенные
+ * при этом файлы оставались в медиатеке без поста — мусор на диске.
+ *
+ * Отказ по уникальному индексу — это «уже есть», а не поломка: по контракту
+ * приёмника повтор того же vkPostId не дублирует, а обновляет. Поэтому при
+ * таком отказе перечитываем пост и идём тем же путём, что и при обычной
+ * повторной доставке. Если поста нет — отказ не про уникальный индекс (упала
+ * база), и его надо отдать наружу: молчать нельзя.
+ */
+export const writePost = async (
+  store: PostStore,
+  args: {
+    existing: ExistingPost | undefined
+    data: PostData
+    publish: boolean
+    rubric?: Rubric
+    mediaIds: number[]
+  },
+): Promise<PostWriteOutcome> => {
+  const { existing, data, publish, rubric, mediaIds } = args
+
+  const update = async (post: ExistingPost): Promise<PostWriteOutcome> => {
+    const updated = await store.update({
+      collection: 'posts',
+      id: post.id,
+      data: buildUpdateData(data, post, rubric, mediaIds),
+      draft: !publish,
+    })
+    return { kind: 'updated', id: updated.id }
+  }
+
+  if (existing) {
+    if (isPublished(existing)) return { kind: 'skipped', id: existing.id }
+    return update(existing)
+  }
+
+  try {
+    const created = await store.create({ collection: 'posts', data, draft: !publish })
+    return { kind: 'created', id: created.id }
+  } catch (error) {
+    if (!isUniqueViolation(error, 'posts')) throw error
+    const raced = await findExistingPost(store, data.source.vkPostId).catch(() => undefined)
+    if (!raced) throw error
+    if (isPublished(raced)) return { kind: 'skipped', id: raced.id }
+    return update(raced)
+  }
+}
+
+// Минимум от payload для отката файлов: так откат можно проверить без БД.
+export type MediaStore = {
+  delete: (args: { collection: 'media'; id: number; overrideAccess: true }) => Promise<unknown>
+}
+
+/**
+ * Откат переложенных файлов: медиа, созданные в ходе приёма, но не привязанные
+ * к посту (пост не записался — или его создал параллельный запрос, а наш
+ * черновик не понадобился). Payload при удалении media-документа убирает и файл
+ * с диска, и его размеры.
+ *
+ * Откат не должен прятать исходную ошибку: неудачное удаление — предупреждение
+ * в журнал, а не новая поломка.
+ */
+export const discardMedia = async (store: MediaStore, mediaIds: number[]): Promise<void> => {
+  for (const id of mediaIds) {
+    try {
+      await store.delete({ collection: 'media', id, overrideAccess: true })
+    } catch (error) {
+      console.warn(
+        '[ingest] медиа не удалено:',
+        id,
+        error instanceof Error ? error.message : error,
+      )
+    }
+  }
+}
 
 export type PostDataInput = {
   title: string

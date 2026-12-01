@@ -6,6 +6,7 @@ import {
   TX_COOKIE,
   openSession,
   publicProfile,
+  readSessionCookie,
   readSessionFromRequest,
   sealSession,
   sessionFromClaims,
@@ -110,8 +111,24 @@ describe('чтение сессии из запроса', () => {
   })
 })
 
-describe('имена cookie', () => {
-  it('обе с префиксом __Host- (подброс с поддомена невозможен, #285)', () => {
+describe('чтение cookie сессии', () => {
+  // Формы значения разбираются в одном месте (`readSessionCookie`), а не в
+  // каждом вызывающем: Next 15+ отдаёт объект `{ name, value }`, Payload —
+  // строку, и из-за расхождения форм значение однажды ушло в open() объектом
+  // (500 на проде, замерено 06.11).
+  it('берёт значение и из строки, и из объекта Next 15+', () => {
+    expect(readSessionCookie(() => 'значение')).toBe('значение')
+    expect(readSessionCookie(() => ({ name: SESSION_COOKIE, value: 'значение' }))).toBe('значение')
+  })
+
+  it('cookie нет или форма незнакома — это «нет значения», а не падение', () => {
+    expect(readSessionCookie(() => undefined)).toBeUndefined()
+    expect(readSessionCookie(() => ({ name: SESSION_COOKIE }))).toBeUndefined()
+    expect(readSessionCookie(() => 42)).toBeUndefined()
+  })
+})
+
+describe('имена cookie', () => {  it('обе с префиксом __Host- (подброс с поддомена невозможен, #285)', () => {
     expect(SESSION_COOKIE.startsWith('__Host-')).toBe(true)
     expect(TX_COOKIE.startsWith('__Host-')).toBe(true)
   })

@@ -1,10 +1,9 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { getPayload } from 'payload'
 
-import config from '@payload-config'
 import { Hero } from '../_components/Hero'
 import { galleryStories } from '../../../lib/galleryPhotos'
+import { findPublished } from '../../../lib/published'
 
 // Альбомы приходят из БД — по той же причине, что на /program и /map (G203).
 export const dynamic = 'force-dynamic'
@@ -23,24 +22,9 @@ const uniqueCredits = (photos: { credit: { label: string; url: string | null } }
 }
 
 export default async function GalleryPage() {
-  let albums: {
-    id: number | string
-    title: string
-    description?: string | null
-    date?: string | null
-  }[] = []
-  try {
-    const payload = await getPayload({ config })
-    const res = await payload.find({
-      collection: 'gallery',
-      where: { _status: { equals: 'published' } },
-      sort: '-date',
-      limit: 50,
-    })
-    albums = res.docs
-  } catch {
-    // пустая БД (CI)
-  }
+  // Альбомы — тем же путём, что афиша на /program и /map: published отбирает
+  // один хелпер, отказ по базе виден в журнале, страница отдаёт заглушку.
+  const albums = await findPublished<'gallery'>({ collection: 'gallery', sort: '-date', limit: 50 })
 
   const stories = galleryStories()
 

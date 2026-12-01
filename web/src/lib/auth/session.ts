@@ -57,6 +57,14 @@ const cookieValue = (raw: unknown): string | undefined => {
   return undefined
 }
 
+/**
+ * Значение cookie сессии — из «get-функции» (Next 15 отдаёт `cookies.get`).
+ *
+ * Форма значения разбирается здесь, а не в вызывающем коде: Next отдаёт
+ * ОБЪЕКТ `{ name, value }`, а не строку, и раньше именно из-за этого значение
+ * уходило в `open()` объектом — на проде это стоило 500 при сохранении факта
+ * (замерено 06.11).
+ */
 export const readSessionCookie = (get: (name: string) => unknown): string | undefined =>
   cookieValue(get(SESSION_COOKIE))
 
@@ -79,7 +87,10 @@ export const readSessionFromRequest = (req: {
     | undefined
   let raw: string | undefined
   if (jar) {
-    if (typeof jar.get === 'function') raw = cookieValue(jar.get(SESSION_COOKIE))
+    // Чтение cookie — в одном месте (`readSessionCookie`): формы разные, а
+    // разбирать их в двух местах — значит однажды разойтись.
+    const get = jar.get
+    if (typeof get === 'function') raw = readSessionCookie((name) => get.call(jar, name))
     else raw = cookieValue(jar[SESSION_COOKIE])
   }
   if (!raw) {

@@ -1,4 +1,4 @@
-import type { Access, FieldAccess } from 'payload'
+import type { FieldAccess } from 'payload'
 
 // Только серверный код: хук обмена кода на токен и запись сессии.
 //
@@ -11,15 +11,15 @@ import type { Access, FieldAccess } from 'payload'
 // путь, которым сервер пишет в коллекцию минуя правила доступа. Проверка самого
 // признака — в [`../lib/esa`].
 //
-// Типы у на уровня коллекции и у поля РАЗНЫЕ (`Access` против `FieldAccess`):
-// у поля в `args.id` может прийти строка. Одна функция на оба места не
-// подписывается, поэтому здесь два объявления одного правила, а логика одна.
+// ⚠️ Файл называется по правилу ПОЛЯ, а не по коллекции: правило на уровне
+// коллекции (`payloadServerUser`) было объявлено, но не использовалось ни одной
+// коллекцией — мёртвый код (разбор #480). Правила доступа у коллекций
+// `visitors` и `visitor-facts` — `ownRecordBySub` и `adminOnly`, а серверная
+// запись закрыта полем `esaSub` именно здесь.
 
 const isServerWrite = (req: unknown): boolean => {
   const context = (req as { context?: { payloadServer?: boolean } } | null)?.context
   return context?.payloadServer === true
 }
-
-export const payloadServerUser: Access = ({ req }) => isServerWrite(req)
 
 export const payloadServerField: FieldAccess = ({ req }) => isServerWrite(req)
