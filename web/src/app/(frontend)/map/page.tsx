@@ -1,8 +1,7 @@
 import type { Metadata } from 'next'
 import Image from 'next/image'
-import { getPayload } from 'payload'
 
-import config from '@payload-config'
+import { findGlobal, findPublished } from '../../../lib/published'
 import { FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_NOTE } from '../../../lib/site'
 import { compareVenueItems, venueIconFor, type VenueIconKey, type VenueItem } from '../../../lib/venues'
 import { CancelPlate } from '../_components/CancelNotice'
@@ -69,33 +68,19 @@ function groupByVenue(
 }
 
 export default async function MapPage() {
-  let planUrl: string | null = null
-  let intro: string | null = null
-  let points: { label: string; type?: string | null; note?: string | null }[] = []
-  let venues: VenueGroup[] = []
-  try {
-    const payload = await getPayload({ config })
-    const map = await payload.findGlobal({ slug: 'festival-map' })
-    intro = map.intro ?? null
-    points = (map.points ?? []).map((p) => ({
-      label: p.label,
-      type: p.type,
-      note: p.note,
-    }))
-    if (map.planImage && typeof map.planImage === 'object' && map.planImage.url) {
-      planUrl = map.planImage.url
-    }
+  const map = await findGlobal('festival-map')
+  const intro = map?.intro ?? null
+  const points = (map?.points ?? []).map((p) => ({
+    label: p.label,
+    type: p.type,
+    note: p.note,
+  }))
+  const planUrl =
+    map?.planImage && typeof map.planImage === 'object' && map.planImage.url ? map.planImage.url : null
 
-    const res = await payload.find({
-      collection: 'events',
-      where: { _status: { equals: 'published' } },
-      sort: 'startDate',
-      limit: 100,
-    })
-    venues = groupByVenue(res.docs)
-  } catch {
-    // пустая БД (CI) — покажем маршрут шествия статикой
-  }
+  // Площадки — из опубликованной афиши, тем же хелпером, что и на /program.
+  const events = await findPublished<'events'>({ collection: 'events', sort: 'startDate', limit: 100 })
+  const venues: VenueGroup[] = groupByVenue(events)
 
   return (
     <main className="page page--inner page--map">

@@ -4,12 +4,14 @@ import { NextResponse } from 'next/server'
 import config from '@payload-config'
 import {
   buildPostData,
+  discardMedia,
   findExistingPost,
   isPublished,
   normalizeDate,
   normalizeRubric,
   normalizeVideos,
   secretMatches,
+  writePost,
   type IncomingVideo,
 } from '../../../../lib/ingest'
 
@@ -40,6 +42,14 @@ import {
 //     публикует редактор из админки.
 // Повтор того же vkPostId не дублирует: draft обновляется, published не трогается,
 // рубрика при повторе не перезаписывается (принадлежит редактору), пустая — дозаполняется.
+//
+// ⚠️ Гонка (разбор #480): два одинаковых запроса конвейера могут пройти проверку
+// «есть ли такой пост» одновременно. Раньше второй упирался в уникальный индекс
+// `source.vkPostId` и ронял приём в 500 — то есть успешная доставка выглядела
+// как поломка, а конвейер ретраил. Теперь такой отказ — это «уже есть»: пост
+// создаётся первым запросом, второй его обновляет. Файлы, переложенные в ходе
+// приёма, но не привязанные к посту, откатываются (иначе они остаются мусором
+// в медиатеке).
 
 type IncomingImage = string | { url: string; alt?: string }
 
@@ -118,7 +128,6 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (existingPost && isPublished(existingPost)) {
     return NextResponse.json({ created: false, updated: false, id: existingPost.id, warnings }, { status: 200 })
   }
-
   const images = Array.isArray(body.images) ? body.images.slice(0, MAX_IMAGES) : []
   if (Array.isArray(body.images) && body.images.length > MAX_IMAGES) warnings.push(`images truncated to ${MAX_IMAGES}`)
   const mediaIds: number[] = []
@@ -171,20 +180,32 @@ export async function POST(request: Request): Promise<NextResponse> {
     publishedAt,
   })
 
-  if (existingPost) {
-    const updated = await payload.update({
-      collection: 'posts',
-      id: existingPost.id,
-      data: {
-        ...data,
-        rubric: existingPost.rubric ? undefined : rubric,
-        ...(mediaIds.length ? {} : { cover: undefined, gallery: undefined }),
-      },
-      draft: !publish,
-    })
-    return NextResponse.json({ created: false, updated: true, published: publish, id: updated.id, warnings }, { status: 200 })
+  // Запись поста. `writePost` закрывает гонку по ключу идемпотентности
+  // (`source.vkPostId`): два одинаковых запроса конвейера, прошедшие проверку
+  // «есть ли такой пост» одновременно, больше не роняют приём в 500 — второй
+  // обновляет пост, созданный первым, как при обычной повторной доставке.
+  let outcome
+  try {
+    outcome = await writePost(payload, { existing: existingPost, data, publish, rubric, mediaIds })
+  } catch (error) {
+    // Пост не записался — переложенные файлы остались бы в медиатеке без поста.
+    await discardMedia(payload, mediaIds)
+    throw error
   }
 
-  const created = await payload.create({ collection: 'posts', data, draft: !publish })
-  return NextResponse.json({ created: true, published: publish, id: created.id, warnings }, { status: 201 })
+  if (outcome.kind === 'skipped') {
+    // Пост успел опубликоваться (параллельный запрос с правом публикации) —
+    // опубликованное приёмник не трогает, и наши файлы ему не нужны.
+    await discardMedia(payload, mediaIds)
+    return NextResponse.json({ created: false, updated: false, id: outcome.id, warnings }, { status: 200 })
+  }
+
+  if (outcome.kind === 'updated') {
+    return NextResponse.json(
+      { created: false, updated: true, published: publish, id: outcome.id, warnings },
+      { status: 200 },
+    )
+  }
+
+  return NextResponse.json({ created: true, published: publish, id: outcome.id, warnings }, { status: 201 })
 }

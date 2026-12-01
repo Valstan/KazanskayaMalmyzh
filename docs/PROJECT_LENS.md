@@ -73,9 +73,9 @@
   источник данных: искать историю в Payload нельзя.
 - **Глобал (1):** `FestivalMap` — площадки и точки карты (`web/src/globals/`).
 - **Поля:** `web/src/fields/slug.ts`.
-- **Права доступа (7 правил, 8 файлов вместе с тестом):** `web/src/access/` — `adminOnly`, `adminOrEditor`, `adminOrSelf`,
-  `authenticatedOrPublished`, `anyone`, `payloadServerUser`, `ownRecordBySub`.
-  Последнее — «своя запись по `sub` из токена ЕСА»: без пароля, секции `auth` у `Visitors` нет.
+- **Права доступа (6 правил записей + 1 правило поля, 8 файлов вместе с тестом):** `web/src/access/` — `adminOnly`, `adminOrEditor`, `adminOrSelf`,
+  `authenticatedOrPublished`, `anyone`, `ownRecordBySub` и `payloadServerField` (правило **поля**: пишет только сервер — `esaSub`, `source`).
+  Последнее из списка коллекций — «своя запись по `sub` из токена ЕСА»: без пароля, секции `auth` у `Visitors` нет.
   **Одно правило на обе коллекции** (`visitors`, `visitor-facts`): копии правила разъехались бы при
   первой же правке, а в правиле доступа расхождение — это чужая запись или молча закрытая своя.
 - **Хуки (6):** `web/src/hooks/` — `populatePublishedAt`, `revalidatePost`, `revalidatePageDoc`,
@@ -93,6 +93,8 @@
 | `years.ts` | Летопись годов: темы, абзацы, ссылки на фото |
 | `venues.ts` | Площадки: группировка, правила выбора иконки по названию |
 | `posts.ts`, `ingest.ts` | Лента новостей; приём ВК-постов (правило «ищем по `slug`/дате, а не по `id`») |
+| `published.ts` | Чтение опубликованного для публичных страниц: **один** путь на `/program`, `/map`, `/gallery` (отбор `_status = published`, отказ виден в журнале, страница отдаёт заглушку) |
+| `dbErrors.ts` | Разбор отказов БД: «уже есть» (уникальный индекс) против «поле негодно» — отказ по индексу приходит тем же классом `ValidationError` |
 | `notify.ts` | Подписка: адреса (**одно правило на форму и на коллекцию** `subscribers.email` — расходиться не могут), подтверждение, отписка |
 | `profile.ts`, `facts.ts` | Профиль жителя и факты о нём |
 | `seo.ts`, `sitemap.ts`, `safeRevalidate.ts` | Метаданные, карта сайта, безопасная ревалидация |
@@ -215,7 +217,7 @@
 |---|---|---|
 | Коллекции | `web/src/collections/*.ts` | 9 |
 | Глобалы | `web/src/globals/*.ts` | 1 |
-| Права доступа | `web/src/access/*.ts` | 8 (7 правил + тест) |
+| Права доступа | `web/src/access/*.ts` | 8 (6 правил записей + правило поля + тест) |
 | Хуки | `web/src/hooks/*.ts` | 7 (6 хуков + тест) |
 | Миграции | `web/src/migrations/*.ts` | 7 (6 миграций + `index.ts`) |
 | API-роуты | `web/src/app/api/**/route.ts` | 9 |

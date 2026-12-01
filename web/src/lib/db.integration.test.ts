@@ -1,11 +1,22 @@
-import { getPayload } from 'payload'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
+import { getPayload, ValidationError } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import config from '../payload.config'
-
 import { FACT_SOURCE_SELF, missingFactKeys } from './facts'
+import { isUniqueViolation } from './dbErrors'
+import { buildPostData, discardMedia, findExistingPost, writePost } from './ingest'
 import { emailFieldRule, normalizeEmail } from './notify'
 import { deleteProfile, loadFacts, upsertFact } from './profile'
+
+// Медиатест кладёт файлы на диск — поэтому каталог хранилища уводим во временную
+// папку, а не в public/media репозитория. Конфиг импортируется динамически
+// именно поэтому: `staticDir` читает MEDIA_DIR в момент импорта.
+const MEDIA_DIR = path.join(os.tmpdir(), 'kazanskaya-media-test-480')
+process.env.MEDIA_DIR = MEDIA_DIR
+const { default: config } = await import('../payload.config')
 
 // Интеграционные наборы против настоящей БД — **все в одном файле, и это не
 // случайность**.
@@ -211,5 +222,104 @@ describe.skipIf(!DB)('против настоящей БД', () => {
       const validate = field && 'validate' in field ? field.validate : undefined
       expect(validate).toBe(emailFieldRule)
     })
+  })
+
+  // Гонка по ключу идемпотентности `source.vkPostId`. Настоящая ошибка Payload'а
+  // приходит классом `ValidationError` — тем же, что и отказ проверки поля, —
+  // поэтому «уже есть» и «поле негодно» приходится различать по содержимому
+  // `data.errors`. Здесь проверяем это на живой БД, а не по памяти.
+  describe('приёмник: ключ идемпотентности', () => {
+    const VK = 'test-vk-480-1'
+
+    const clearPost = async (): Promise<void> => {
+      await payload.delete({
+        collection: 'posts',
+        where: { 'source.vkPostId': { equals: VK } },
+        overrideAccess: true,
+      })
+    }
+
+    beforeAll(async () => {
+      await clearPost()
+      await fs.rm(MEDIA_DIR, { recursive: true, force: true })
+    }, 30_000)
+
+    afterAll(async () => {
+      await clearPost()
+    }, 30_000)
+
+    it('отказ по уникальному индексу узнаётся, а отказ проверки поля — нет', async () => {
+      await payload.create({
+        collection: 'posts',
+        data: { title: 'Проба #480', source: { vkPostId: VK, sourceUrl: 'https://example.invalid/1' } },
+        overrideAccess: true,
+      })
+
+      let caught: unknown = null
+      try {
+        await payload.create({
+          collection: 'posts',
+          data: { title: 'Проба #480 дубль', source: { vkPostId: VK, sourceUrl: 'https://example.invalid/2' } },
+          overrideAccess: true,
+        })
+      } catch (error) {
+        caught = error
+      }
+
+      expect(caught).not.toBeNull()
+      // Тот же класс, что и у отказа проверки поля, — различаются только данными.
+      expect(caught).toBeInstanceOf(ValidationError)
+      expect(isUniqueViolation(caught, 'posts')).toBe(true)
+      expect(isUniqueViolation(caught, 'subscribers')).toBe(false)
+    }, 30_000)
+
+    it('гонка: пост, созданный параллельным запросом, обновляется — приём не падает', async () => {
+      // Пост уже есть (как будто его создал параллельный запрос), а наша
+      // попытка создать его снова упрётся в уникальный индекс. Приёмник должен
+      // обновить существующий пост, а не упасть.
+      const data = buildPostData({
+        title: 'Гонка #480',
+        text: 'Текст поста',
+        vkPostId: VK,
+        sourceUrl: 'https://example.invalid/1',
+        publish: false,
+        videos: [],
+        mediaIds: [],
+      })
+
+      const outcome = await writePost(payload, { existing: undefined, data, publish: false, mediaIds: [] })
+
+      expect(outcome.kind).toBe('updated')
+      const found = await findExistingPost(payload, VK)
+      expect(found?.id).toBe(outcome.id)
+    }, 30_000)
+
+    it('откат медиа убирает и запись, и файл', async () => {
+      // Крошечный PNG: Payload нарежет из него размеры (thumbnail/card/wide).
+      const png = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      )
+      const media = await payload.create({
+        collection: 'media',
+        data: { alt: 'Проба #480' },
+        file: { data: png, mimetype: 'image/png', name: 'probe-480.png', size: png.length },
+        overrideAccess: true,
+      })
+
+      await discardMedia(payload, [media.id])
+
+      const left = await payload.find({
+        collection: 'media',
+        where: { id: { equals: media.id } },
+        limit: 1,
+        overrideAccess: true,
+      })
+      expect(left.docs).toHaveLength(0)
+
+      // Файл с диска тоже убран: мусор в медиатеке — это не только строка в БД.
+      const files = await fs.readdir(MEDIA_DIR).catch(() => [])
+      expect(files).toHaveLength(0)
+    }, 30_000)
   })
 })

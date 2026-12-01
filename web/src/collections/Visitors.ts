@@ -2,7 +2,7 @@ import type { CollectionConfig } from 'payload'
 
 import { adminOnly } from '../access/adminOnly'
 import { ownRecordBySub } from '../access/ownRecord'
-import { payloadServerField } from '../access/payloadServerUser'
+import { payloadServerField } from '../access/payloadServerField'
 
 // Посетители сайта (D-095, решение владельца 15.09): заявки на участие, фото в
 // галерею, подписка на новости, комментарии — все четыре сценария за входом.
