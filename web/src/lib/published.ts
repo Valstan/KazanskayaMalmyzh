@@ -28,6 +28,26 @@ export type DraftedCollection = 'events' | 'gallery' | 'pages' | 'posts'
 /** Правило «опубликован — значит `_status = published`». */
 export const PUBLISHED_WHERE: Where = { _status: { equals: 'published' } }
 
+/**
+ * Отбор публичных страниц: правило published ПЛЮС свой отбор.
+ *
+ * ⚠️ Раньше было `where: where ?? PUBLISHED_WHERE` — то есть СВОЙ отбор
+ * ЗАМЕЩАЛ правило published. Написанное в комментарии «для случая „published И
+ * ещё что-то“» не совпадало с тем, что делал код: вызывающий, который отбор
+ * приносил, должен был сам дописать `_status` руками. И дописывал — в
+ * `lib/posts.ts` (`findPostBySlug`) правило published было написано ВТОРЫМ
+ * текстом, в двух местах одного репозитория. Правило, написанное дважды,
+ * разъезжается при первой же правке — а здесь это отбор публикации, то есть
+ * граница «что видит посетитель».
+ *
+ * Теперь правило одно (`PUBLISHED_WHERE`), а свой отбор ДОБАВЛЯЕТСЯ к нему.
+ * Поведение не меняется: у единственного вызывающего с отбором (`findPostBySlug`)
+ * условие `_status` было и раньше — теперь оно берётся из правила, а не из
+ * второго текста.
+ */
+export const publishedWhere = (where?: Where): Where =>
+  where ? { and: [PUBLISHED_WHERE, where] } : PUBLISHED_WHERE
+
 export type PublishedQuery<TSlug extends DraftedCollection> = {
   collection: TSlug
   /** Свой отбор — для случая «published И ещё что-то» (например, слаг). */
@@ -66,7 +86,7 @@ export const readPublished = async <TSlug extends DraftedCollection>(
   try {
     const res = await reader.find({
       collection,
-      where: where ?? PUBLISHED_WHERE,
+      where: publishedWhere(where),
       ...(sort ? { sort } : {}),
       ...(limit ? { limit } : {}),
       ...(depth !== undefined ? { depth } : {}),

@@ -73,7 +73,10 @@ export async function findPublishedPosts(limit = POSTS_PER_PAGE): Promise<PostCa
 export async function findPostBySlug(slug: string): Promise<Post | null> {
   const docs = await findPublished<'posts'>({
     collection: 'posts',
-    where: { and: [{ slug: { equals: slug } }, { _status: { equals: 'published' } }] },
+    // Только свой отбор: условие «опубликован» добавляет сам хелпер
+    // (`lib/published.ts` → `publishedWhere`). Раньше оно было дописано здесь
+    // руками — вторым текстом одного и того же правила.
+    where: { slug: { equals: slug } },
     limit: 1,
     depth: 1,
   })

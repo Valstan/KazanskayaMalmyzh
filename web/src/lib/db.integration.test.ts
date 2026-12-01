@@ -17,6 +17,10 @@ import { deleteProfile, loadFacts, upsertFact } from './profile'
 const MEDIA_DIR = path.join(os.tmpdir(), 'kazanskaya-media-test-480')
 process.env.MEDIA_DIR = MEDIA_DIR
 const { default: config } = await import('../payload.config')
+// `lib/posts` тянет `lib/published` → `payload.config`. Импорт динамический и
+// ПОСЛЕ конфига — иначе конфиг уехал бы в статический импорт и MEDIA_DIR не
+// успел бы выставиться (см. шапку файла: медиатест кладёт файлы на диск).
+const { findPostBySlug } = await import('./posts')
 
 // Интеграционные наборы против настоящей БД — **все в одном файле, и это не
 // случайность**.
@@ -320,6 +324,50 @@ describe.skipIf(!DB)('против настоящей БД', () => {
       // Файл с диска тоже убран: мусор в медиатеке — это не только строка в БД.
       const files = await fs.readdir(MEDIA_DIR).catch(() => [])
       expect(files).toHaveLength(0)
+    }, 30_000)
+  })
+
+  // Отбор опубликованных по слагам (разбор #507). Раньше условие «опубликован»
+  // было дописано в вызывающем (`findPostBySlug`) вторым текстом, а теперь его
+  // даёт хелпер (`lib/published.ts` → `publishedWhere`). Поведение не должно
+  // измениться: черновик по слагам не находится, опубликованный — находится.
+  describe('лента: пост по слагам', () => {
+    const SLUG = 'proba-507-slag'
+
+    const clearPosts = async (): Promise<void> => {
+      await payload.delete({
+        collection: 'posts',
+        where: { slug: { equals: SLUG } },
+        overrideAccess: true,
+      })
+    }
+
+    beforeAll(async () => {
+      await clearPosts()
+    }, 30_000)
+
+    afterAll(async () => {
+      await clearPosts()
+    }, 30_000)
+
+    it('черновик по слагам не находится, опубликованный — находится', async () => {
+      const draft = await payload.create({
+        collection: 'posts',
+        data: { title: 'Проба #507', slug: SLUG, _status: 'draft' },
+        overrideAccess: true,
+      })
+
+      expect(await findPostBySlug(SLUG)).toBeNull()
+
+      await payload.update({
+        collection: 'posts',
+        id: draft.id,
+        data: { _status: 'published' },
+        overrideAccess: true,
+      })
+
+      const found = await findPostBySlug(SLUG)
+      expect(found?.slug).toBe(SLUG)
     }, 30_000)
   })
 

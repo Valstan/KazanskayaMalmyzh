@@ -1,10 +1,13 @@
-import { describe, expect, it, vi } from 'vitest'
+import http from 'node:http'
+
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   checkImageUrl,
   downloadImage,
   extFromMime,
   isPrivateAddress,
+  MAX_REDIRECTS,
   readBodyWithLimit,
   resolveHostAddresses,
 } from './ingestImage'
@@ -50,6 +53,31 @@ describe('внутренние адреса', () => {
       '::ffff:127.0.0.1',
       '::ffff:10.0.0.1',
       '64:ff9b::7f00:1',
+    ]) {
+      expect(isPrivateAddress(ip), ip).toBe(true)
+    }
+  })
+
+  // ⚠️ IPv4-внутри IPv6 в точечной записи (`::ffff:8.8.8.8`, `64:ff9b::8.8.8.8`)
+  // Раньше НЕ разбиралось: кусок с IPv4 даёт две группы, а число «пустых» групп
+  // считалось по кускам — длина становилась девятью, разбор проваливался, и адрес
+  // уходил в «не разобрали → считаем небезопасным». Замерено 01.12: публичный
+  // `::ffff:8.8.8.8` отвергался как внутренний, и объявленные в коде ветки
+  // v4-mapped / NAT64 не срабатывали никогда.
+  it('IPv4-внутри IPv6: публичный вложенный адрес — НЕ внутренний', () => {
+    for (const ip of ['::ffff:8.8.8.8', '64:ff9b::8.8.8.8', '::ffff:172.32.0.1']) {
+      expect(isPrivateAddress(ip), ip).toBe(false)
+    }
+  })
+
+  it('IPv4-внутри IPv6: внутренний вложенный адрес — внутренний', () => {
+    for (const ip of [
+      '::ffff:127.0.0.1',
+      '::ffff:10.0.0.1',
+      '::ffff:169.254.169.254',
+      '64:ff9b::127.0.0.1',
+      '64:ff9b::10.0.0.1',
+      '::ffff:0:0',
     ]) {
       expect(isPrivateAddress(ip), ip).toBe(true)
     }
@@ -201,5 +229,106 @@ describe('расширение файла', () => {
     expect(extFromMime('image/webp')).toBe('webp')
     expect(extFromMime('image/gif')).toBe('gif')
     expect(extFromMime('image/svg+xml')).toBe('jpg')
+  })
+})
+
+// ── Редиректы (разбор #507) ──────────────────────────────────────────────────
+//
+// ⚠️ ГДЕ БЫЛА ДЫРА (замер 01.12 на стенде, два локальных сервера):
+//   • `checkImageUrl('http://127.0.0.1:<порт>/…')` → «blocked address
+//     (internal network)» — тот же адрес напрямую отвергается;
+//   • тот же адрес, но за 302 с «публичного» адреса → сервер его ПОЛУЧИЛ, а
+//     `downloadImage` вернул «OK, 8 байт» — то есть приёмник принял байты из
+//     внутренней сети бокса (там же своя БД и метаданные хостера).
+//
+// Причина: `fetch` следовал редиректам сам (по умолчанию `redirect: 'follow'`),
+// а адрес назначения редиректа не проверялся НИКОГДА — проверялся только
+// первый адрес, который задаёт конвейер.
+
+const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
+const servers: http.Server[] = []
+
+const listen = async (handler: http.RequestListener): Promise<number> => {
+  const server = http.createServer(handler)
+  servers.push(server)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (address === null || typeof address === 'string') throw new Error('порт не получен')
+  return address.port
+}
+
+afterEach(async () => {
+  await Promise.all(
+    servers.splice(0).map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
+  )
+})
+
+describe('редиректы', () => {
+  it('редирект на внутренний адрес — отказ, и по нему НИ ОДНОГО запроса не ушло', async () => {
+    const internalHits: string[] = []
+    const internalPort = await listen((req, res) => {
+      internalHits.push(req.url ?? '')
+      res.writeHead(200, { 'content-type': 'image/png' })
+      res.end(PNG_BYTES)
+    })
+    const publicPort = await listen((_req, res) => {
+      res.writeHead(302, { location: `http://127.0.0.1:${internalPort}/latest/meta-data/iam` })
+      res.end()
+    })
+
+    const result = await downloadImage(`http://localhost:${publicPort}/start.png`, {
+      // Публичный адрес для первого шага — ровно как у публичного CDN.
+      lookupImpl: async () => ['93.184.216.34'],
+    })
+
+    expect(result).toEqual({ ok: false, error: 'blocked address (internal network)' })
+    // Главное здесь — вторая строка: без неё тест проходит и тогда, когда по
+    // внутреннему адресу всё-таки сходили бы (то есть проверяет сам себя).
+    expect(internalHits).toEqual([])
+  })
+
+  it('редирект на публичный адрес — картинка приходит (поведение прежнее)', async () => {
+    const calls: string[] = []
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      calls.push(String(input))
+      if (calls.length === 1) {
+        return new Response(null, { status: 302, headers: { location: 'https://cdn.example.com/final.png' } })
+      }
+      return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } })
+    })
+
+    const result = await downloadImage('https://cdn.example.com/start.png', {
+      lookupImpl: PUBLIC_LOOKUP,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })
+
+    expect(result.ok).toBe(true)
+    expect(calls).toEqual(['https://cdn.example.com/start.png', 'https://cdn.example.com/final.png'])
+  })
+
+  it('цепочка редиректов упирается в потолок, а не крутится вечно', async () => {
+    const fetchImpl = vi.fn(
+      async () => new Response(null, { status: 302, headers: { location: 'https://cdn.example.com/next.png' } }),
+    )
+
+    const result = await downloadImage('https://cdn.example.com/start.png', {
+      lookupImpl: PUBLIC_LOOKUP,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })
+
+    expect(result).toEqual({ ok: false, error: 'too many redirects' })
+    expect(fetchImpl.mock.calls.length).toBe(MAX_REDIRECTS + 1)
+  })
+
+  it('редирект без Location — отказ, а не попытка скачать пустое тело', async () => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 302 }))
+
+    const result = await downloadImage('https://cdn.example.com/start.png', {
+      lookupImpl: PUBLIC_LOOKUP,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })
+
+    expect(result).toEqual({ ok: false, error: 'HTTP 302' })
   })
 })

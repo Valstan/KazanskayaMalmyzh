@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { readPublished, type PublishedReader } from './published'
+import { PUBLISHED_WHERE, publishedWhere, readPublished, type PublishedReader } from './published'
 
 // Читатель published-документов — общий путь для /program, /map, /gallery.
 // Проверяем то, что раньше было копией в трёх страницах и что молча ломало
@@ -65,5 +65,36 @@ describe('чтение опубликованного', () => {
   it('пустая база — пустой список, а не отказ', async () => {
     const reader = readerWith([])
     expect(await readPublished(reader, { collection: 'posts' })).toEqual([])
+  })
+
+  // ⚠️ Свой отбор ДОБАВЛЯЕТСЯ к правилу published, а не замещает его (разбор
+  // #507). Раньше было `where: where ?? PUBLISHED_WHERE`: комментарий обещал
+  // «published И ещё что-то», а код отбрасывал правило published целиком — и
+  // вызывающий вынужден был дописывать `_status` руками (в `lib/posts.ts` так и
+  // было: правило published написано ВТОРЫМ текстом).
+  it('свой отбор не отбрасывает правило published', async () => {
+    const calls: unknown[] = []
+    const reader: PublishedReader = {
+      find: async (args) => {
+        calls.push(args)
+        return { docs: [] }
+      },
+    }
+
+    await readPublished(reader, { collection: 'posts', where: { slug: { equals: 'zagolovok' } } })
+
+    expect(calls[0]).toEqual({
+      collection: 'posts',
+      where: {
+        and: [{ _status: { equals: 'published' } }, { slug: { equals: 'zagolovok' } }],
+      },
+    })
+  })
+
+  it('правило published — одно на всех: свой отбор добавляется к нему', () => {
+    expect(publishedWhere()).toEqual(PUBLISHED_WHERE)
+    expect(publishedWhere({ slug: { equals: 'a' } })).toEqual({
+      and: [PUBLISHED_WHERE, { slug: { equals: 'a' } }],
+    })
   })
 })
