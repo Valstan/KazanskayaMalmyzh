@@ -31,6 +31,15 @@ import { isIP } from 'node:net'
 // агенте соединения; здесь закрыт обычный случай «внутренний адрес указан
 // прямо или через localhost», а не «вредоносный DNS».
 //
+// ⚠️ РЕДИРЕКТ — ТОЖЕ ПРОВЕРЯЕТСЯ (замер 01.12, промт КАРМАНА #507). Первая
+// версия защиты (#498) проверяла только ПЕРВЫЙ адрес, а `fetch` редиректы
+// следовал сам: один 302 с публичного адреса на внутренний обходил проверку
+// целиком — замерено: тот же loopback-адрес, который `checkImageUrl` отвергает,
+// через редирект был получен сервером, а байты приняты как картинка. Теперь
+// редиректы идутся вручную, и каждый следующий адрес проверяется тем же
+// правилом. Граница честно названа: DNS-rebinding между проверкой и соединением
+// по-прежнему возможен (см. выше).
+//
 // Размер тоже проверяется по ходу чтения, а не только по заголовку: сервер
 // без `content-length` (чанковая передача) отдаёт тело целиком, и прежняя
 // проверка «объявленный размер ≤ 15 МБ» его не ловила — ограничение в 15 МБ
@@ -41,6 +50,16 @@ export const MAX_IMAGE_BYTES = 15 * 1024 * 1024
 
 /** Таймаут на скачивание, мс. */
 export const FETCH_TIMEOUT_MS = 20_000
+
+/**
+ * Сколько редиректов проходим. Пять — как у большинства HTTP-клиентов:
+ * публичный CDN с цепочкой редиректов проходит, а «цепочка в обход проверки
+ * адреса» упирается в потолок.
+ */
+export const MAX_REDIRECTS = 5
+
+/** Коды, которые означают «иди по адресу из Location». */
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 
 // ── Адреса, в которые ходить нельзя ───────────────────────────────────────────
 
@@ -83,6 +102,19 @@ export const isPrivateIpv4 = (ip: string): boolean => {
   })
 }
 
+/**
+ * Сколько групп даёт кусок: обычная группа — одна, IPv4-кусок (`a.b.c.d`) —
+ * ДВЕ (верхние и нижние 16 бит вложенного адреса).
+ *
+ * ⚠️ Раньше число «пустых» групп считалось по КУСКАМ, а не по группам: кусок с
+ * IPv4 даёт две группы, поэтому длина массива становилась девятью, разбор
+ * проваливался, и адрес уходил в «не разобрали → считаем небезопасным».
+ * Замерено 01.12: `::ffff:8.8.8.8` (публичный) отвергался как внутренний, и
+ * ветки v4-mapped / NAT64, объявленные в коде, не срабатывали НИКОГДА.
+ */
+const groupCount = (parts: string[]): number =>
+  parts.reduce((n, part) => n + (part.includes('.') ? 2 : 1), 0)
+
 /** Разложение IPv6 на восемь групп; null — не разобрали. */
 const expandIpv6 = (ip: string): number[] | null => {
   const halves = ip.split('::')
@@ -103,12 +135,16 @@ const expandIpv6 = (ip: string): number[] | null => {
   }
   for (const g of head) if (!push(g)) return null
   if (halves.length === 1) return groups.length === 8 ? groups : null
-  const zeros = 8 - groups.length - tail.length
+  const zeros = 8 - groupCount(head) - groupCount(tail)
   if (zeros < 0) return null
   for (let i = 0; i < zeros; i++) groups.push(0)
   for (const g of tail) if (!push(g)) return null
   return groups.length === 8 ? groups : null
 }
+
+/** Вложенный IPv4 из двух последних групп (v4-mapped и NAT64). */
+const embeddedIpv4 = (g: number[]): string =>
+  `${(g[6] >>> 8) & 0xff}.${g[6] & 0xff}.${(g[7] >>> 8) & 0xff}.${g[7] & 0xff}`
 
 export const isPrivateIpv6 = (ip: string): boolean => {
   const g = expandIpv6(ip)
@@ -118,16 +154,18 @@ export const isPrivateIpv6 = (ip: string): boolean => {
   if (g.slice(0, 7).every((x) => x === 0) && g[7] === 1) return true // ::1 — loopback
   // IPv4-внутри (::ffff:a.b.c.d) и NAT64 (64:ff9b::/96) — смотрим на вложенный IPv4.
   const v4Mapped = g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff
-  const nat64 = g[0] === 0x0064 && g[1] === 0xff9b
-  if (v4Mapped || nat64) {
-    const embedded = `${(g[6] >>> 8) & 0xff}.${g[6] & 0xff}.${(g[7] >>> 8) & 0xff}.${g[7] & 0xff}`
-    return isPrivateIpv4(embedded)
+  if (v4Mapped) return isPrivateIpv4(embeddedIpv4(g))
+  if (g[0] === 0x0064 && g[1] === 0xff9b) {
+    // 64:ff9b:1::/48 (RFC 8215) — локальный NAT64, вложенного IPv4 в нём нет.
+    // Проверка идёт ДО общей ветки NAT64: иначе она перехватывала этот адрес
+    // и ветка ниже была бы недостижимой.
+    if (g[2] === 0x0001) return true
+    return isPrivateIpv4(embeddedIpv4(g))
   }
   if ((g[0] & 0xfe00) === 0xfc00) return true // fc00::/7 — уникальные локальные
   if ((g[0] & 0xffc0) === 0xfe80) return true // fe80::/10 — link-local
   if ((g[0] & 0xff00) === 0xff00) return true // ff00::/8 — multicast
   if (g[0] === 0x2001 && g[1] === 0x0db8) return true // 2001:db8::/32 — документация
-  if (g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0x0001) return true // 64:ff9b:1::/48
   return false
 }
 
@@ -246,6 +284,22 @@ export type DownloadedImage = {
  *
  * Отказ — не исключение наружу, а строка: приёмник кладёт её в `warnings`
  * и продолжает приём поста (так же, как раньше на битой картинке).
+ *
+ * ⚠️ РЕДИРЕКТЫ ИДЁМ САМИ (замер 01.12). Раньше `fetch` следовал редиректам по
+ * умолчанию, и адрес назначения НЕ ПРОВЕРЯЛСЯ НИКОГДА: проверялся только
+ * первый адрес, который задаёт конвейер. То есть защита от SSRF (#498) держала
+ * прямую ссылку, а один 302 её обходил полностью.
+ *
+ * Замер (живой стенд, два локальных сервера):
+ *   • `checkImageUrl('http://127.0.0.1:<порт>/…')` → «blocked address
+ *     (internal network)» — тот же адрес напрямую отвергается;
+ *   • тот же адрес, но за 302 с «публичного» адреса → сервер его ПОЛУЧИЛ, а
+ *     `downloadImage` вернул «OK, 8 байт» — то есть приёмник принял байты из
+ *     внутренней сети бокса (там же живут своя БД и метаданные хостера).
+ *
+ * Теперь редиректы идутся вручную, и адрес каждого следующего шага проверяется
+ * тем же правилом, что и первый. Публичный CDN с редиректом (как ВК) работает
+ * как раньше — это поведение не изменилось.
  */
 export const downloadImage = async (
   raw: unknown,
@@ -264,12 +318,37 @@ export const downloadImage = async (
   const doFetch = opts.fetchImpl ?? fetch
 
   try {
-    const response = await doFetch(checked.url, { signal: AbortSignal.timeout(timeoutMs) })
-    if (!response.ok) return { ok: false, error: `HTTP ${response.status}` }
-    const mime = response.headers.get('content-type')?.split(';')[0]?.trim() || 'image/jpeg'
-    if (!mime.startsWith('image/')) return { ok: false, error: `not an image: ${mime}` }
-    const data = await readBodyWithLimit(response, maxBytes)
-    return { ok: true, image: { data, mime } }
+    let target = checked.url
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      const response = await doFetch(target, {
+        signal: AbortSignal.timeout(timeoutMs),
+        // Редиректы разбираем сами — иначе адрес назначения уходит мимо проверки.
+        redirect: 'manual',
+      })
+
+      if (REDIRECT_STATUSES.has(response.status)) {
+        const location = response.headers.get('location')
+        if (!location) return { ok: false, error: `HTTP ${response.status}` }
+        let nextUrl: URL
+        try {
+          // Относительный редирект — от адреса, который сейчас опрашиваем.
+          nextUrl = new URL(location, target)
+        } catch {
+          return { ok: false, error: 'invalid url' }
+        }
+        const rechecked = await checkImageUrl(nextUrl.toString(), { lookupImpl: opts.lookupImpl })
+        if (!rechecked.ok) return { ok: false, error: rechecked.error }
+        target = rechecked.url
+        continue
+      }
+
+      if (!response.ok) return { ok: false, error: `HTTP ${response.status}` }
+      const mime = response.headers.get('content-type')?.split(';')[0]?.trim() || 'image/jpeg'
+      if (!mime.startsWith('image/')) return { ok: false, error: `not an image: ${mime}` }
+      const data = await readBodyWithLimit(response, maxBytes)
+      return { ok: true, image: { data, mime } }
+    }
+    return { ok: false, error: 'too many redirects' }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : 'fetch failed' }
   }
