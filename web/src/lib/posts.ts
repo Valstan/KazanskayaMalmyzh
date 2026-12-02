@@ -49,9 +49,33 @@ const excerpt = (post: Post): string => {
   return text.length > 180 ? `${text.slice(0, 180).trimEnd()}…` : text
 }
 
+/**
+ * Адрес материала: слаг, а если его нет — id.
+ *
+ * ⚠️ ЗАЧЕМ (промт КАРМАНА #887, замер 02.12): пустой слаг — это не адрес, а
+ * его отсутствие. Раньше было `post.slug ?? String(post.id)`, то есть id
+ * подставлялся только когда слага НЕ БЫЛО (null/undefined), а пустая строка
+ * проходила как есть. Итог: ссылка из ленты вела на `/news/` (на ленту), а
+ * материал оставался недостижимым. Теперь адрес у материста всегда есть.
+ */
+export const postAddress = (post: { id: number | string; slug?: string | null }): string =>
+  post.slug && post.slug.length > 0 ? post.slug : String(post.id)
+
+/**
+ * id из адреса — только если адрес это целое положительное число.
+ *
+ * Запасной путь для записей, созданных ДО правки поля слага: они остались с
+ * пустым слагом в базе, и адресуются по id (см. `findPostBySlug`).
+ */
+export const postIdFromAddress = (address: string): number | null => {
+  if (!/^\d+$/.test(address)) return null
+  const id = Number(address)
+  return Number.isSafeInteger(id) && id > 0 ? id : null
+}
+
 export const toCard = (post: Post): PostCard => ({
   id: post.id,
-  slug: post.slug ?? String(post.id),
+  slug: postAddress(post),
   title: post.title,
   date: post.date ?? post.publishedAt ?? null,
   rubric: post.rubric ?? null,
@@ -80,7 +104,24 @@ export async function findPostBySlug(slug: string): Promise<Post | null> {
     limit: 1,
     depth: 1,
   })
-  return docs[0] ?? null
+  const bySlug = docs[0] ?? null
+  if (bySlug) return bySlug
+
+  // Запасной путь: материал БЕЗ слага адресуется по id (`postAddress`). Такие
+  // записи могли остаться в базе до правки поля слага — иначе они были бы
+  // недостижимы: адрес `/news/<id>` не нашёлся бы ни по одному слагу.
+  const id = postIdFromAddress(slug)
+  if (id === null) return null
+  const byId = await findPublished<'posts'>({
+    collection: 'posts',
+    where: { id: { equals: id } },
+    limit: 1,
+    depth: 1,
+  })
+  const post = byId[0] ?? null
+  // Только материалы без слага: у поста со слагом числовой адрес был бы
+  // лишним дублем (тот же материал по двум адресам).
+  return post && !post.slug ? post : null
 }
 
 // id → url для upload-узлов richText (gallery уже populated с depth 1).

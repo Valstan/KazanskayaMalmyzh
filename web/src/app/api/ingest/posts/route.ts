@@ -16,6 +16,7 @@ import {
   type IncomingVideo,
 } from '../../../../lib/ingest'
 import { downloadImage, extFromMime, MAX_IMAGE_BYTES } from '../../../../lib/ingestImage'
+import { readJsonBody } from '../../../../lib/jsonBody'
 
 // Приёмник ВК-конвейера Сарафана (D-015, HITL Этап-2). Сайт — только приёмник:
 // Сарафан присылает пост POST'ом, сайт в ВК сам не ходит. Харвест вМалмыже.
@@ -76,7 +77,9 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   }
 
-  let body: {
+  // Тело — объект. `null` разбирается в JSON без ошибки, но обращение к полю
+  // тела упало бы TypeError'ом (500 вместо 400) — см. `lib/jsonBody.ts`.
+  const parsed = await readJsonBody<{
     vkPostId?: string
     sourceUrl?: string
     title?: string
@@ -87,12 +90,9 @@ export async function POST(request: Request): Promise<NextResponse> {
     videos?: IncomingVideo[]
     publishedAt?: string
     publish?: boolean
-  }
-  try {
-    body = await request.json()
-  } catch {
-    return NextResponse.json({ error: 'invalid JSON body' }, { status: 400 })
-  }
+  }>(request)
+  if (!parsed.ok) return NextResponse.json({ error: 'invalid JSON body' }, { status: 400 })
+  const body = parsed.body
 
   const vkPostId = typeof body.vkPostId === 'string' ? body.vkPostId.trim() : ''
   const sourceUrl = typeof body.sourceUrl === 'string' ? body.sourceUrl.trim() : ''

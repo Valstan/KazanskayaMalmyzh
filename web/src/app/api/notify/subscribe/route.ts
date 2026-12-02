@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 
 import config from '@payload-config'
 import { isUniqueViolation } from '../../../../lib/dbErrors'
+import { readJsonBody } from '../../../../lib/jsonBody'
 import {
   buildConfirmEmail,
   clientIp,
@@ -41,12 +42,11 @@ const findSubscriber = async (
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
-  let body: { email?: unknown; [key: string]: unknown }
-  try {
-    body = await request.json()
-  } catch {
-    return NextResponse.json({ error: 'invalid-json' }, { status: 400 })
-  }
+  // Тело — объект. `null` разбирается в JSON без ошибки, но обращение к полю
+  // тела упало бы TypeError'ом (500 вместо 400) — см. `lib/jsonBody.ts`.
+  const parsed = await readJsonBody<{ email?: unknown; [key: string]: unknown }>(request)
+  if (!parsed.ok) return NextResponse.json({ error: 'invalid-json' }, { status: 400 })
+  const body = parsed.body
 
   const email = normalizeEmail(body.email)
   if (!email) return NextResponse.json({ error: 'invalid-email' }, { status: 400 })

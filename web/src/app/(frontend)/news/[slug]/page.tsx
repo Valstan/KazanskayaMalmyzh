@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation'
 
 import { Hero } from '../../_components/Hero'
 import { RichText } from '../../../../lib/RichText'
-import { findPostBySlug, mediaMapOf, RUBRIC_LABEL } from '../../../../lib/posts'
+import { findPostBySlug, mediaMapOf, postAddress, RUBRIC_LABEL } from '../../../../lib/posts'
 import { formatMoscowDate } from '../../../../lib/datetime'
 import type { Media } from '../../../../payload-types'
 
@@ -23,8 +23,9 @@ export async function generateMetadata({ params }: Args): Promise<Metadata> {
     openGraph: cover ? { images: [{ url: cover }] } : undefined,
     // Слаг берётся из найденной записи, а не из адреса: адрес приходит
     // процентно-закодированным, и canonical из него указывал бы на другую строку,
-    // чем тот же материал, открытый по ссылке из ленты.
-    alternates: post.slug ? { canonical: `/news/${post.slug}` } : undefined,
+    // чем тот же материал, открытый по ссылке из ленты. Адрес — тот же, что и
+    // в ленте (`postAddress`): у материста без слага это id.
+    alternates: { canonical: `/news/${postAddress(post)}` },
   }
 }
 

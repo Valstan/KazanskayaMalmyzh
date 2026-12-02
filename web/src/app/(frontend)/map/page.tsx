@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Image from 'next/image'
 
 import { findGlobal, findPublishedEvents } from '../../../lib/published'
+import { mapPointPublicLabel } from '../../../lib/mapPoints'
 import { FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_NOTE, FEST_DATE_SHORT, FEST_DATE_YEAR } from '../../../lib/site'
 import { groupByVenue, type VenueGroup } from '../../../lib/venues'
 import { CancelPlate } from '../_components/CancelNotice'
@@ -18,16 +19,6 @@ export const metadata: Metadata = {
   description: FEST_CANCELLED
     ? `${FEST_CANCEL_LEAD} ${FEST_CANCEL_NOTE} Ниже — площадки, сцены и маршрут шествия, как они планировались.`
     : `Карта Ярмарки Казанской: площадки, сцены, маршрут карнавального шествия, торговые ряды. Малмыж, ${FEST_DATE_SHORT}.`,
-}
-
-const TYPE_LABEL: Record<string, string> = {
-  stage: 'Сцена',
-  food: 'Еда',
-  entrance: 'Вход',
-  parking: 'Парковка',
-  wc: 'Туалеты',
-  medical: 'Медпункт',
-  other: '',
 }
 
 export default async function MapPage() {
@@ -116,13 +107,19 @@ export default async function MapPage() {
             <>
               <h2>Объекты на территории</h2>
               <ul>
-                {points.map((p, i) => (
-                  <li key={i}>
-                    <strong>{p.label}</strong>
-                    {p.type && TYPE_LABEL[p.type] ? ` — ${TYPE_LABEL[p.type]}` : ''}
-                    {p.note ? ` (${p.note})` : ''}
-                  </li>
-                ))}
+                {points.map((p, i) => {
+                  // Подпись типа — из общего источника (`lib/mapPoints.ts`).
+                  // Пустая подпись (тип «Другое», неизвестный тип) — это
+                  // «ничего не дописывать», как было раньше.
+                  const typeLabel = p.type ? mapPointPublicLabel(p.type) : ''
+                  return (
+                    <li key={i}>
+                      <strong>{p.label}</strong>
+                      {typeLabel ? ` — ${typeLabel}` : ''}
+                      {p.note ? ` (${p.note})` : ''}
+                    </li>
+                  )
+                })}
               </ul>
             </>
           ) : null}
