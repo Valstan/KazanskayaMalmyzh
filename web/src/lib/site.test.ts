@@ -1,9 +1,23 @@
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 import { generatePayloadCookie } from 'payload'
 import { describe, expect, it } from 'vitest'
 
 import { Users } from '../collections/Users'
 
-import { FEST_DATE_ISO, FEST_DATE_HUMAN, FEST_DATE_HUMAN_PREP, SESSION_COOKIE_PREFIX, SITE_URL } from './site'
+import {
+  FEST_DATE_HUMAN,
+  FEST_DATE_HUMAN_PREP,
+  FEST_DATE_ISO,
+  FEST_DATE_SHORT,
+  FEST_DATE_SHORT_YEAR,
+  FEST_DATE_WEEKDAY,
+  FEST_DATE_YEAR,
+  SESSION_COOKIE_PREFIX,
+  SITE_URL,
+} from './site'
 
 // Дата праздника живёт в трёх формах: машинной (ISO), именительной (стоит
 // отдельной репликой — «суббота, 25 июля 2026 · г. Малмыж») и предложной
@@ -29,7 +43,6 @@ describe('формы даты праздника не расходятся', () 
     expect(value).toContain(humanDay)
     expect(value).toContain(String(year))
   })
-
   it('формы называют один и тот же день недели', () => {
     const weekday = new Date(`${FEST_DATE_ISO}T12:00:00+03:00`).toLocaleDateString('ru-RU', {
       weekday: 'long',
@@ -47,6 +60,96 @@ describe('формы даты праздника не расходятся', () 
   it('предложная форма встаёт внутрь фразы, именительная — нет', () => {
     expect(`Ярмарка ${FEST_DATE_HUMAN_PREP} не состоялась`).toMatch(/^Ярмарка в \S+ /)
     expect(FEST_DATE_HUMAN.startsWith('в ')).toBe(false)
+  })
+})
+
+// ── Дата праздника: одна копия, а не девять (разбор #538) ─────────────────────
+//
+// ⚠️ ЧТО БЫЛО: `FEST_DATE_ISO` + две ручные формы (`FEST_DATE_HUMAN`,
+// `FEST_DATE_HUMAN_PREP`) + ЕЩЁ ДЕВЯТЬ копий даты по текстам сайта — `layout.tsx`
+// (три), `program/page.tsx` (два), `map/page.tsx`, `llms.txt/route.ts`, `seo.ts`
+// (два). Возврат праздника (правка `FEST_DATE_ISO`, см. `AGENTS.md` §Режим сайта)
+// увёл бы одни тексты на новую дату, а другие остались бы со старой — сайт
+// показывал бы две разные даты праздника.
+//
+// Теперь `FEST_DATE_ISO` — единственный источник, остальные формы выводятся из
+// него. Ниже — проверки, что вывод верный и что новая копия не появится.
+
+const WEB_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+
+/** Полная дата по-русски, написанная текстом. */
+const DATE_IN_TEXT = /\d{1,2} (?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря) \d{4}/g
+
+/** Файлы, где дата праздника обязана выводиться из `lib/site.ts`. */
+const DATE_SOURCES = [
+  'src/app/(frontend)/layout.tsx',
+  'src/app/(frontend)/map/page.tsx',
+  'src/app/(frontend)/page.tsx',
+  'src/app/(frontend)/program/page.tsx',
+  'src/app/(frontend)/_components/CancelNotice.tsx',
+  'src/app/llms.txt/route.ts',
+  'src/lib/seo.ts',
+]
+
+/** Разрешённые копии даты — с объяснением, почему они живут своим текстом. */
+const ALLOWED_DATE_LITERALS: Record<string, string[]> = {
+  'src/app/(frontend)/program/page.tsx': [
+    // Описание КАРТИНКИ афиши: файл /decor/afisha-2026.jpg, и дата напечатана на
+    // самом плакате. Меняется вместе с картинкой, а не с датой праздника.
+    'Официальная афиша Ярмарки Казанской — 25 июля 2026',
+  ],
+}
+
+/**
+ * Строки, где год праздника уместен: афиша — это картинка и её файл, они меняются
+ * вместе с плакатом, а не с датой праздника.
+ */
+const ALLOWED_YEAR_HINTS = ['афиша', 'afisha']
+
+describe('дата праздника выводится из одного места', () => {
+  it('FEST_DATE_ISO разбирается строго: дата существует', () => {
+    expect(FEST_DATE_ISO).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(FEST_DATE_SHORT).toBe(`${Number(FEST_DATE_ISO.slice(8, 10))} ${MONTHS[Number(FEST_DATE_ISO.slice(5, 7)) - 1]} ${FEST_DATE_ISO.slice(0, 4)}`)
+    expect(FEST_DATE_YEAR).toBe(FEST_DATE_ISO.slice(0, 4))
+  })
+
+  it('короткая форма — с годом и без, обе из той же даты', () => {
+    expect(FEST_DATE_SHORT_YEAR).toBe(`${FEST_DATE_SHORT} года`)
+  })
+
+  it('день недели выводится из той же даты, во всех трёх формах', () => {
+    const weekday = new Date(`${FEST_DATE_ISO}T12:00:00Z`).toLocaleDateString('ru-RU', { weekday: 'long' })
+    expect(FEST_DATE_WEEKDAY.nom).toBe(weekday)
+    expect(FEST_DATE_WEEKDAY.cap).toBe(weekday.charAt(0).toUpperCase() + weekday.slice(1))
+    expect(FEST_DATE_WEEKDAY.acc).toContain(weekday.slice(0, -1))
+    expect(FEST_DATE_HUMAN).toBe(`${FEST_DATE_WEEKDAY.nom}, ${FEST_DATE_SHORT}`)
+    expect(FEST_DATE_HUMAN_PREP).toBe(`в ${FEST_DATE_WEEKDAY.acc}, ${FEST_DATE_SHORT_YEAR}`)
+  })
+
+  it.each(DATE_SOURCES)('в %s нет копии даты праздника', (file) => {
+    const text = readFileSync(resolve(WEB_ROOT, file), 'utf8')
+    const allowed = ALLOWED_DATE_LITERALS[file] ?? []
+    const unexpected = [...text.matchAll(DATE_IN_TEXT)]
+      .map((match) => match[0])
+      .filter((hit) => !allowed.some((entry) => entry.includes(hit)))
+    expect(unexpected).toEqual([])
+  })
+
+  // Год праздника — та же копия, только короче: «Программа … — 2026» разъехалось
+  // бы с датой так же, как полная дата. Ищем год, не примыкающий к буквам и
+  // цифрам: «19июля2026» в ссылке на спеку — не дата праздника. Комментарии и
+  // ISO-даты внутри кода не смотрим — это не текст сайта.
+  it.each(DATE_SOURCES)('в %s нет копии года праздника', (file) => {
+    const text = readFileSync(resolve(WEB_ROOT, file), 'utf8')
+    const festYear = FEST_DATE_ISO.slice(0, 4)
+    const yearPattern = new RegExp(`(?<![\\p{L}\\d])${festYear}(?![\\p{L}\\d-])`, 'u')
+    const isComment = (line: string): boolean => /^\s*(\/\/|\/\*|\*|\{\/\*)/.test(line)
+    const unexpected = text
+      .split(/\r?\n/)
+      .filter((line) => !isComment(line))
+      .filter((line) => yearPattern.test(line))
+      .filter((line) => !ALLOWED_YEAR_HINTS.some((hint) => line.toLowerCase().includes(hint)))
+    expect(unexpected).toEqual([])
   })
 })
 

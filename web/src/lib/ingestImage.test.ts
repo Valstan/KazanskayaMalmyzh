@@ -332,3 +332,111 @@ describe('редиректы', () => {
     expect(result).toEqual({ ok: false, error: 'HTTP 302' })
   })
 })
+
+// ── Освобождение соединения (разбор #538) ────────────────────────────────────
+//
+// ⚠️ ЧТО БЫЛО (замер 02.12, локальный сервер, 20 запросов с телом 200 КБ):
+//   • 500 с телом, тело НЕ прочитано → 20 СОЕДИНЕНИЙ;
+//   • 302 с телом, тело не прочитано → 39 соединений;
+//   • 200 image/png, тело прочитано → 2 соединения (норма).
+//
+// То есть ветка отказа оставляла сокет занятым: HTTP не отдаёт соединение обратно
+// в пул keep-alive, пока тело не прочитано. Каждый отказ — новое TCP-соединение,
+// старые висят в TIME_WAIT: при приёме пачки постов с битыми картинками это
+// десятки сокетов на стороне приёмника.
+//
+// Отдельный замер той же стенки: `body.cancel()` хуже — 39 соединений (сокет
+// убивается, пул не восстанавливается). Освободить соединение можно только
+// ДОЧИТАВ тело: поэтому в ветках отказа тело читается и выбрасывается.
+
+/** Сервер, считающий TCP-соединения. */
+const countingServer = async (
+  handler: http.RequestListener,
+): Promise<{ port: number; connections: () => number }> => {
+  let connections = 0
+  const server = http.createServer(handler)
+  server.on('connection', () => {
+    connections++
+  })
+  servers.push(server)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (address === null || typeof address === 'string') throw new Error('порт не получен')
+  return { port: address.port, connections: () => connections }
+}
+
+/**
+ * fetch, который переписывает адрес на локальный сервер (адрес — публичный).
+ *
+ * ⚠️ `init` обязателен и передаётся дальше: `downloadImage` ходит с
+ * `redirect: 'manual'`, и если стенд его потеряет, undici пойдёт по редиректу
+ * сам — мимо проверки адреса (ровно та дыра, что закрывали в #507).
+ */
+const fetchToPort =
+  (port: number) =>
+  (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input))
+    url.host = `127.0.0.1:${port}`
+    return fetch(url, init)
+  }) as unknown as typeof fetch
+
+describe('освобождение соединения в ветках отказа', () => {
+  it('отказ по HTTP-статусу не держит сокет — соединение переиспользуется', async () => {
+    const { port, connections } = await countingServer((_req, res) => {
+      res.writeHead(500, { 'content-type': 'text/plain' })
+      res.end('x'.repeat(200_000))
+    })
+
+    for (let i = 0; i < 20; i++) {
+      const result = await downloadImage('http://public.test/x.png', {
+        lookupImpl: PUBLIC_LOOKUP,
+        fetchImpl: fetchToPort(port),
+      })
+      // Текст отказа прежний — чинится только освобождение ресурса.
+      expect(result).toEqual({ ok: false, error: 'HTTP 500' })
+    }
+
+    // Было 20 соединений (по одному на запрос). Теперь — пул keep-alive.
+    expect(connections()).toBeLessThanOrEqual(3)
+  })
+
+  it('не-картинка по content-type — тоже освобождает соединение', async () => {
+    const { port, connections } = await countingServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/plain' })
+      res.end('x'.repeat(200_000))
+    })
+
+    for (let i = 0; i < 20; i++) {
+      const result = await downloadImage('http://public.test/x.png', {
+        lookupImpl: PUBLIC_LOOKUP,
+        fetchImpl: fetchToPort(port),
+      })
+      expect(result).toEqual({ ok: false, error: 'not an image: text/plain' })
+    }
+
+    expect(connections()).toBeLessThanOrEqual(3)
+  })
+
+  it('редирект: тело 302 не висит — следующий шаг идёт по тому же соединению', async () => {
+    const { port, connections } = await countingServer((req, res) => {
+      if ((req.url ?? '').startsWith('/start')) {
+        res.writeHead(302, { location: 'http://public.test/final.png' })
+        res.end('x'.repeat(200_000))
+        return
+      }
+      res.writeHead(200, { 'content-type': 'image/png' })
+      res.end(PNG_BYTES)
+    })
+
+    for (let i = 0; i < 20; i++) {
+      const result = await downloadImage('http://public.test/start.png', {
+        lookupImpl: PUBLIC_LOOKUP,
+        fetchImpl: fetchToPort(port),
+      })
+      expect(result.ok ? 'ok' : JSON.stringify(result)).toBe('ok')
+    }
+
+    // Было 39-40 соединений (тело каждого 302 — занятый сокет). Теперь — пул.
+    expect(connections()).toBeLessThanOrEqual(5)
+  })
+})

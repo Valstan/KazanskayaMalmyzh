@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { compareVenueItems, venueIconFor, type VenueItem } from './venues'
+import { compareVenueItems, groupByVenue, venueIconFor, venueNameOf, type VenueItem } from './venues'
 
 const t = (h: number, m = 0) => Date.UTC(2026, 6, 25, h - 3, m) // Europe/Moscow
 
@@ -77,5 +77,48 @@ describe('пиктограмма по названию площадки', () => 
   // получает, как и раньше.
   it('прежнее поведение сохранено: «дк» с латинским хвостом — culture', () => {
     expect(venueIconFor('дкDocs')).toBe('culture')
+  })
+})
+
+// ── Площадка события (разбор #538) ───────────────────────────────────────────
+//
+// ⚠️ ЧТО БЫЛО: `/map` группировал события по полю `location` («Место проведения»),
+// хотя площадкой называется `venue` («Площадка / сцена … Группирует программу по
+// площадкам» — так поле описано в админке). Противоречило это трём другим местам
+// проекта: `lib/seo.ts` берёт площадку из `venue`, `ProgramLive` показывает `venue`
+// первым, пиктограммы подбираются по названию площадки. И решению владельца
+// «адреса не указываем сознательно» (PENDING, карта праздника): при группировке
+// по `location` на карте оказывался адрес вместо площадки.
+
+describe('площадка события', () => {
+  it('берётся из поля venue — оно и есть «Площадка / сцена»', () => {
+    expect(venueNameOf({ venue: 'Стадион', location: 'ул. Ленина, 5' })).toBe('Стадион')
+  })
+
+  it('если площадка не заполнена — берём место проведения (прежнее поведение)', () => {
+    expect(venueNameOf({ venue: null, location: 'Городской парк' })).toBe('Городской парк')
+    expect(venueNameOf({ venue: undefined, location: 'Городской парк' })).toBe('Городской парк')
+  })
+
+  it('пустая площадка не считается площадкой', () => {
+    expect(venueNameOf({ venue: '   ', location: 'Городской парк' })).toBe('Городской парк')
+  })
+
+  it('нет ни площадки, ни места — пусто (событие в группу не попадает)', () => {
+    expect(venueNameOf({ venue: null, location: null })).toBe('')
+  })
+
+  it('пиктограмма площадки подбирается по её названию, а не по адресу', () => {
+    const groups = groupByVenue([
+      {
+        title: 'Концерт на стадионе',
+        startDate: '2026-07-25T18:00:00+03:00',
+        venue: 'Стадион',
+        location: 'ул. Ленина, 5',
+      },
+    ])
+    expect(groups).toHaveLength(1)
+    expect(groups[0].name).toBe('Стадион')
+    expect(groups[0].icon).toBe('stadium')
   })
 })

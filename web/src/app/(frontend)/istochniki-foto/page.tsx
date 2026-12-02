@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 
 import { IMAGE_CREDITS } from '../../../lib/imageCredits'
-import { GALLERY_ATTRIBUTION } from '../../../lib/galleryPhotos'
+import { GALLERY_ATTRIBUTION, uniqueCredits } from '../../../lib/galleryPhotos'
 import { Hero } from '../_components/Hero'
 import { YEARS } from '../../../lib/years'
 
@@ -64,13 +64,9 @@ export default function CreditsPage() {
           <p>Исторические снимки на страницах летописи взяты из следующих публикаций:</p>
           <ul className="credits-list">
             {YEARS.filter((year) => year.photos.some((photo) => photo.credit.url)).map((year) => {
-              const credits = [
-                ...new Map(
-                  year.photos
-                    .filter((photo) => photo.credit.url)
-                    .map((photo) => [photo.credit.url, photo.credit] as const),
-                ).values(),
-              ]
+              // Публикации-источники — тем же правилом, что и строка источников
+              // в галерее: уникальные по ССЫЛКЕ (общий хелпер `uniqueCredits`).
+              const credits = uniqueCredits(year.photos).filter((credit) => credit.url)
               return (
                 <li key={year.year}>
                   <span className="c-title">{year.year} год</span>

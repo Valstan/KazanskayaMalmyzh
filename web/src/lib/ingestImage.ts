@@ -274,6 +274,56 @@ export const readBodyWithLimit = async (response: Response, maxBytes: number): P
 export const extFromMime = (mime: string): string =>
   ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' })[mime] ?? 'jpg'
 
+/**
+ * Потолок на тело, которое гасим в ветке отказа, байт.
+ *
+ * Тело ошибки читается, чтобы освободить соединение; больше мегабайта читать
+ * бессмысленно — тогда поток закрывается и соединение откроется заново.
+ */
+const DISCARD_BODY_LIMIT = 1024 * 1024
+
+/**
+ * Тело ответа в ветке отказа — дочитать и выбросить.
+ *
+ * ⚠️ ПОЧЕМУ ИМЕННО ЧТЕНИЕ, А НЕ ОТМЕНА (замер 02.12, локальный сервер,
+ * 20 запросов с телом 200 КБ, счётчик TCP-соединений на сервере):
+ *
+ *   • тело не тронуто            → 20 соединений (сокет занят, keep-alive не
+ *     работает: HTTP не отдаёт соединение обратно, пока тело не прочитано);
+ *   • `response.body.cancel()`   → 39 соединений (сокет убит — пул не
+ *     восстанавливается, стало хуже прежнего);
+ *   • тело прочитано и выброшено → 2 соединения (пул работает).
+ *
+ * То есть освободить соединение можно только ДОЧИТАВ тело. Раньше ветки отказа
+ * возвращались, не тронув тело: каждый отказ — новое TCP-соединение, старые
+ * висят в TIME_WAIT. При приёме пачки постов с битыми картинками это десятки
+ * занятых сокетов на стороне приёмника.
+ *
+ * Тело велико (больше потолка) — дочитывать не будем: поток закрывается, и
+ * соединение придётся открыть заново. Это как прежде, но сокет не висит занятым.
+ */
+const discardBody = async (response: Response): Promise<void> => {
+  if (!response.body) return
+  let read = 0
+  try {
+    for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+      read += chunk.length
+      if (read > DISCARD_BODY_LIMIT) break
+    }
+  } catch {
+    // Поток оборван или уже закрыт — освобождать нечего.
+  }
+}
+
+/** Отказ с освобождением тела: сокет возвращается в пул keep-alive. */
+const refuse = async (
+  response: Response,
+  error: string,
+): Promise<{ ok: false; error: string }> => {
+  await discardBody(response)
+  return { ok: false, error }
+}
+
 export type DownloadedImage = {
   data: Buffer
   mime: string
@@ -328,23 +378,26 @@ export const downloadImage = async (
 
       if (REDIRECT_STATUSES.has(response.status)) {
         const location = response.headers.get('location')
-        if (!location) return { ok: false, error: `HTTP ${response.status}` }
+        if (!location) return await refuse(response, `HTTP ${response.status}`)
         let nextUrl: URL
         try {
           // Относительный редирект — от адреса, который сейчас опрашиваем.
           nextUrl = new URL(location, target)
         } catch {
-          return { ok: false, error: 'invalid url' }
+          return await refuse(response, 'invalid url')
         }
         const rechecked = await checkImageUrl(nextUrl.toString(), { lookupImpl: opts.lookupImpl })
-        if (!rechecked.ok) return { ok: false, error: rechecked.error }
+        if (!rechecked.ok) return await refuse(response, rechecked.error)
+        // Тело 302 дочитываем и выбрасываем: иначе сокет остаётся занятым и
+        // следующий шаг пойдёт по новому соединению (замер #538).
+        await discardBody(response)
         target = rechecked.url
         continue
       }
 
-      if (!response.ok) return { ok: false, error: `HTTP ${response.status}` }
+      if (!response.ok) return await refuse(response, `HTTP ${response.status}`)
       const mime = response.headers.get('content-type')?.split(';')[0]?.trim() || 'image/jpeg'
-      if (!mime.startsWith('image/')) return { ok: false, error: `not an image: ${mime}` }
+      if (!mime.startsWith('image/')) return await refuse(response, `not an image: ${mime}`)
       const data = await readBodyWithLimit(response, maxBytes)
       return { ok: true, image: { data, mime } }
     }

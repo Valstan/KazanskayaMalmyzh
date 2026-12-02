@@ -1,4 +1,15 @@
-import { SITE_URL, FEST_DATE_ISO, FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_NOTE } from './site'
+import {
+  SITE_URL,
+  SITE_NAME,
+  FEST_DATE_ISO,
+  FEST_DATE_SHORT,
+  FEST_DATE_SHORT_YEAR,
+  FEST_DATE_WEEKDAY,
+  FEST_DATE_YEAR,
+  FEST_CANCELLED,
+  FEST_CANCEL_LEAD,
+  FEST_CANCEL_NOTE,
+} from './site'
 
 // SEO/GEO-пакет #051: JSON-LD праздника. Один источник для главной и /program,
 // чтобы разметка не расходилась. Факты подтверждены афишей-2026 (пост РЦКД
@@ -61,7 +72,7 @@ export function festivalJsonLd(subEvents: FestivalSubEvent[] = []) {
   return {
     '@context': 'https://schema.org',
     '@type': 'Festival',
-    name: 'Ярмарка Казанская в Малмыже — 2026',
+    name: `${SITE_NAME} — ${FEST_DATE_YEAR}`,
     startDate: FEST_START,
     endDate: FEST_END,
     eventStatus: FEST_CANCELLED ? 'https://schema.org/EventCancelled' : 'https://schema.org/EventScheduled',
@@ -156,7 +167,7 @@ export const programFaqAnswerText = (item: ProgramFaqItem): string =>
 const ENTRY_PRICE_ANSWER: ProgramFaqChunk[] = FEST_CANCELLED
   ? [
       {
-        text: 'Праздник 2026 года не состоялся, поэтому вопрос о цене входа неактуален. О новой дате сообщим на сайте.',
+        text: `Праздник ${FEST_DATE_YEAR} года не состоялся, поэтому вопрос о цене входа неактуален. О новой дате сообщим на сайте.`,
       },
     ]
   : [{ text: 'Нет, вход на все площадки праздника свободный.' }]
@@ -165,13 +176,13 @@ const ENTRY_PRICE_ANSWER: ProgramFaqChunk[] = FEST_CANCELLED
 export const programFaq: ProgramFaqItem[] = [
   {
     question: FEST_CANCELLED
-      ? 'Состоится ли праздник 25 июля 2026?'
-      : 'Когда проходит Ярмарка Казанская в 2026 году?',
+      ? `Состоится ли праздник ${FEST_DATE_SHORT}?`
+      : `Когда проходит Ярмарка Казанская в ${FEST_DATE_YEAR} году?`,
     answer: FEST_CANCELLED
       ? [{ text: `${FEST_CANCEL_LEAD} ${FEST_CANCEL_NOTE}` }]
       : [
           {
-            text: 'В субботу 25 июля 2026 года в Малмыже. Праздник начинается в 9 утра и длится до утра воскресенья.',
+            text: `В ${FEST_DATE_WEEKDAY.acc} ${FEST_DATE_SHORT_YEAR} в Малмыже. Праздник начинается в 9 утра и длится до утра воскресенья.`,
           },
         ],
   },

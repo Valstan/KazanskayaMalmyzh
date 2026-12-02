@@ -2,6 +2,8 @@ import {
   SITE_URL,
   SITE_NAME,
   FEST_DATE_HUMAN_PREP,
+  FEST_DATE_SHORT,
+  FEST_DATE_YEAR,
   FEST_THEME,
   FEST_CANCELLED,
   FEST_CANCEL_LEAD,
@@ -17,10 +19,10 @@ export function GET(): Response {
   // выдать отменённое событие за предстоящее.
   const status = FEST_CANCELLED
     ? `> ТЕКУЩИЙ СТАТУС: ${FEST_CANCEL_LEAD} ${FEST_CANCEL_NOTE}
-> Решение о 2026 годе объявлено ${FEST_CANCEL_ANNOUNCED}. Дата ярмарки 2027 года пока не объявлена.
+> Решение о ${FEST_DATE_YEAR} годе объявлено ${FEST_CANCEL_ANNOUNCED}. Дата ярмарки 2027 года пока не объявлена.
 > Главная страница сейчас посвящена памяти о прошлых ярмарках и поездке в Малмыжский район.`
     : `> Праздник пройдёт ${FEST_DATE_HUMAN_PREP}. Тема карнавального
-> шествия 2026 года — ${FEST_THEME}, к 90-летию Кировской области.`
+> шествия ${FEST_DATE_YEAR} года — ${FEST_THEME}, к 90-летию Кировской области.`
 
   const body = `# ${SITE_NAME}
 
@@ -36,7 +38,7 @@ ${status}
 ## Разделы
 
 - [Главная](${SITE_URL}/): воспоминания о ярмарке, фотолетопись и идеи для поездки в Малмыж на два-три дня
-- [Программа праздника](${SITE_URL}/program): ${FEST_CANCELLED ? 'архив несостоявшейся программы 25 июля 2026' : 'расписание дня 25 июля 2026'}
+- [Программа праздника](${SITE_URL}/program): ${FEST_CANCELLED ? `архив несостоявшейся программы ${FEST_DATE_SHORT}` : `расписание дня ${FEST_DATE_SHORT}`}
 - [История праздника](${SITE_URL}/history): от престольного праздника до карнавала
 - [Как это было](${SITE_URL}/years): темы карнавала по годам
 - [Карта праздника](${SITE_URL}/map): площадки и навигация
