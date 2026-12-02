@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ESA_CLIENT_ID, ESA_ISSUER, ESA_REDIRECT_URI, esaConfig } from './oidc'
@@ -40,5 +44,38 @@ describe('esaConfig', () => {
     vi.stubEnv('ESA_CLIENT_SECRET_KAZANSKAYA', '')
     vi.stubEnv('ESA_CLIENT_SECRET', '')
     expect(esaConfig()).toBeNull()
+  })
+})
+
+// ── Origin ЕСА в CSP — один адрес, и он проверяется ──────────────────────────
+//
+// ⚠️ ЧТО ЗДЕСЯ ЛОВИМ (промт КАРМАНА #905). Origin ЕСА написан ДВАЖДЫ:
+//
+//   • `next.config.js` → `ESA_ORIGIN_PUNYCODE` (директива `form-action` в CSP);
+//   • `lib/auth/oidc.ts` → `ESA_ISSUER` (адрес, с которым мы говорим о входе).
+//
+// `next.config.js` читается на этапе, где TypeScript ещё не собран, поэтому
+// импортом он не берётся — и комментарий в нём прямо обещал, что расхождение
+// «проверяется тестом». Теста не было: адрес разошёлся бы молча, и вход
+// сломался бы без строчки в журнале — то есть ровно тот класс «ошибка, которую
+// глотают молча», который проект уже чинил четыре раза.
+//
+// Проверка — на источнике конфига, а не на собранном заголовке: она должна
+// краснеть ДО сборки и ДО выката.
+
+const NEXT_CONFIG = resolve(dirname(fileURLToPath(import.meta.url)), '../../../next.config.js')
+
+describe('origin ЕСА в CSP и в конфиге клиента — один адрес', () => {
+  it('адрес в next.config.js совпадает с issuer клиента', () => {
+    const text = readFileSync(NEXT_CONFIG, 'utf8')
+    const origin = /ESA_ORIGIN_PUNYCODE\s*=\s*'([^']+)'/.exec(text)?.[1]
+    expect(origin, 'origin ЕСА в next.config.js не найден').toBe(ESA_ISSUER)
+  })
+
+  it('origin в punycode и без хвостового слэша — как issuer', () => {
+    const text = readFileSync(NEXT_CONFIG, 'utf8')
+    const origin = /ESA_ORIGIN_PUNYCODE\s*=\s*'([^']+)'/.exec(text)?.[1] ?? ''
+    expect(origin).not.toMatch(/[Ѐ-ӿ]/)
+    expect(origin.endsWith('/')).toBe(false)
   })
 })

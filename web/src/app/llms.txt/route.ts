@@ -10,6 +10,9 @@ import {
   FEST_CANCEL_NOTE,
   FEST_CANCEL_ANNOUNCED,
   NEXT_FEST_YEAR,
+  ORG_PHONE_CARNIVAL,
+  ORG_PHONE_TRADE,
+  phoneLabelAscii,
 } from '../../lib/site'
 
 export const dynamic = 'force-static'
@@ -48,7 +51,7 @@ ${status}
 
 ## Контакты
 
-Оргкомитет: карнавал и ремесленники — (83347) 2-22-28, торговля — (83347) 2-28-83.
+Оргкомитет: карнавал и ремесленники — ${phoneLabelAscii(ORG_PHONE_CARNIVAL.label)}, торговля — ${phoneLabelAscii(ORG_PHONE_TRADE.label)}.
 `
   return new Response(body, {
     headers: { 'Content-Type': 'text/plain; charset=utf-8' },

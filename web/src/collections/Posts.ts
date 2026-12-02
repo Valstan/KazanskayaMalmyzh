@@ -4,6 +4,7 @@ import { adminOrEditor } from '../access/adminOrEditor'
 import { authenticatedOrPublished } from '../access/authenticatedOrPublished'
 import { populatePublishedAt } from '../hooks/populatePublishedAt'
 import { revalidatePost, revalidatePostDelete } from '../hooks/revalidatePost'
+import { RUBRIC_OPTIONS } from '../lib/rubrics'
 import { slugField } from '../fields/slug'
 
 // Новости праздника: лента /news и страница /news/<slug>. Наполняется двумя
@@ -47,14 +48,11 @@ export const Posts: CollectionConfig<'posts'> = {
       type: 'select',
       label: 'Рубрика',
       admin: { position: 'sidebar', description: 'Конвейер проставляет догадку; поле принадлежит редактору.' },
-      options: [
-        { label: 'Праздник', value: 'festival' },
-        { label: 'Подготовка и заявки', value: 'prep' },
-        { label: 'Ремёсла и мастера', value: 'crafts' },
-        { label: 'Культура района', value: 'culture' },
-        { label: 'История', value: 'history' },
-        { label: 'Другое', value: 'other' },
-      ],
+      // Рубрики — из общего источника (`lib/rubrics.ts`): раньше список был
+      // написан тут руками, а подписи для ленты жили вторым списком в
+      // `lib/posts.ts`, и новая рубрика в админке молча оставалась без
+      // подписи (разбор #905).
+      options: RUBRIC_OPTIONS,
     },
     {
       name: 'summary',

@@ -4,6 +4,7 @@ import { randomBytes, timingSafeEqual } from 'crypto'
 import type { Where } from 'payload'
 
 import { isUniqueViolation } from './dbErrors'
+import { RUBRIC_VALUES, type Rubric } from './rubrics'
 
 // Чистая логика приёмника ВК-конвейера, вынесенная из route.ts, чтобы её можно
 // было проверить тестами без БД и HTTP. Харвест вМалмыже (их два бага 03.08
@@ -15,8 +16,11 @@ export type LexNode = { [k: string]: unknown; type: string; version: number }
 
 const MAX_VIDEOS = 5
 
-export const RUBRICS = ['festival', 'prep', 'crafts', 'culture', 'history', 'other'] as const
-export type Rubric = (typeof RUBRICS)[number]
+// Рубрики — из общего источника (`lib/rubrics.ts`): раньше список был написан
+// здесь руками, а в коллекции новостей — вторым списком, и приёмник отвергал
+// рубрику, добавленную в админке (разбор #905).
+export const RUBRICS = RUBRIC_VALUES
+export type { Rubric }
 
 const textNode = (text: string): LexNode => ({
   type: 'text',
