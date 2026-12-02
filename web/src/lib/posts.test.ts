@@ -7,7 +7,14 @@
 // страницы), а `posts.ts` берёт только чистые функции — и проверяется без БД.
 import { describe, expect, it } from 'vitest'
 
-import { POSTS_PER_PAGE, postAddress, postIdFromAddress, RUBRIC_LABEL, toCard } from './posts'
+import {
+  POSTS_PER_PAGE,
+  postAddress,
+  postGalleryPhotos,
+  postIdFromAddress,
+  RUBRIC_LABEL,
+  toCard,
+} from './posts'
 import type { Post } from '../payload-types'
 
 const post = (over: Partial<Post> = {}): Post =>
@@ -124,5 +131,49 @@ describe('адрес материала', () => {
     expect(postIdFromAddress('')).toBeNull()
     expect(postIdFromAddress('-1')).toBeNull()
     expect(postIdFromAddress('1.5')).toBeNull()
+  })
+})
+
+// ── Фотографии материала: обложка не показывается дважды ─────────────────────
+//
+// ⚠️ ЗАЧЕМ (промт КАРМАНА #905, замер 02.12). Приёмник ВК кладёт в поле
+// `gallery` все переложенные фото, ПЕРВОЕ из которых — обложка
+// (`lib/ingest.ts` → `buildPostData`: `cover: mediaIds[0]`, `gallery: mediaIds`).
+// Страница материала показывала обложку отдельно (шапкой) и потом — всю
+// галерею целиком: то есть одна и та же фотография выходила на странице
+// дважды. Сетка должна показывать только те снимки, которых ещё не было
+// шапкой.
+describe('фотографии материала', () => {
+  const media = (id: number) => ({ id, url: `/api/media/file/${id}.jpg` }) as never
+
+  it('обложка не повторяется в сетке', () => {
+    const photos = postGalleryPhotos({
+      cover: media(5),
+      gallery: [media(5), media(6), media(7)],
+    })
+    expect(photos.map((m) => m.id)).toEqual([6, 7])
+  })
+
+  it('обложки нет — галерея как есть', () => {
+    const photos = postGalleryPhotos({ cover: null, gallery: [media(6), media(7)] })
+    expect(photos.map((m) => m.id)).toEqual([6, 7])
+  })
+
+  it('одна фотография (она же обложка) — сетки нет', () => {
+    const photos = postGalleryPhotos({ cover: media(5), gallery: [media(5)] })
+    expect(photos).toEqual([])
+  })
+
+  it('мусор в поле галереи не ломает правило', () => {
+    expect(postGalleryPhotos({ cover: media(5), gallery: null })).toEqual([])
+    expect(postGalleryPhotos({ cover: null, gallery: undefined })).toEqual([])
+  })
+
+  it('обложка-id (связь не развернулась) — тоже исключается', () => {
+    const photos = postGalleryPhotos({
+      cover: 5,
+      gallery: [media(5), media(6)],
+    })
+    expect(photos.map((m) => m.id)).toEqual([6])
   })
 })

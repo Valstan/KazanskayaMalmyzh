@@ -3,7 +3,7 @@ import Link from 'next/link'
 import React from 'react'
 import { Yeseva_One, Nunito_Sans, PT_Sans } from 'next/font/google'
 
-import { SITE_URL, SITE_NAME, FEST_DATE_HUMAN, FEST_DATE_HUMAN_PREP, FEST_DATE_SHORT, FEST_DATE_WEEKDAY, FEST_CANCELLED, NEXT_FEST_YEAR } from '../../lib/site'
+import { SITE_URL, SITE_NAME, FEST_DATE_HUMAN, FEST_DATE_HUMAN_PREP, FEST_DATE_SHORT, FEST_DATE_WEEKDAY, FEST_CANCELLED, NEXT_FEST_YEAR, ORG_PHONE_CARNIVAL, ORG_PHONE_TRADE } from '../../lib/site'
 import { CancelBanner } from './_components/CancelNotice'
 import { Metrika } from './_components/Metrika'
 import { MetrikaInformer } from './_components/MetrikaInformer'
@@ -88,8 +88,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               )}
             </p>
             <p>
-              Оргкомитет: карнавал и ремесленники — <a href="tel:+78334722228">(83347) 2‑22‑28</a>,
-              торговля — <a href="tel:+78334722883">(83347) 2‑28‑83</a>.
+              Оргкомитет: карнавал и ремесленники — <a href={`tel:${ORG_PHONE_CARNIVAL.tel}`}>{ORG_PHONE_CARNIVAL.label}</a>,
+              торговля — <a href={`tel:${ORG_PHONE_TRADE.tel}`}>{ORG_PHONE_TRADE.label}</a>.
             </p>
             <p className="site-footer__links">
               <Link href="/istochniki-foto">Источники фотографий</Link>

@@ -9,6 +9,8 @@ import {
   FEST_CANCELLED,
   FEST_CANCEL_LEAD,
   FEST_CANCEL_NOTE,
+  ORG_PHONE_CARNIVAL,
+  ORG_PHONE_TRADE,
 } from './site'
 
 // SEO/GEO-пакет #051: JSON-LD праздника. Один источник для главной и /program,
@@ -223,9 +225,9 @@ export const programFaq: ProgramFaqItem[] = [
     question: 'Как принять участие в карнавале или торговле?',
     answer: [
       { text: 'Через оргкомитет: карнавал и ремесленники — ' },
-      { phone: { label: '(83347) 2‑22‑28', tel: '+78334722228' } },
+      { phone: ORG_PHONE_CARNIVAL },
       { text: ', торговля — ' },
-      { phone: { label: '(83347) 2‑28‑83', tel: '+78334722883' } },
+      { phone: ORG_PHONE_TRADE },
       { text: '.' },
     ],
   },

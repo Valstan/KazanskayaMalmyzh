@@ -4,17 +4,35 @@ import { notFound } from 'next/navigation'
 
 import { Hero } from '../../_components/Hero'
 import { RichText } from '../../../../lib/RichText'
-import { findPostBySlug, mediaMapOf, postAddress, RUBRIC_LABEL } from '../../../../lib/posts'
+import { findPostBySlug, mediaMapOf, postAddress, postGalleryPhotos, RUBRIC_LABEL } from '../../../../lib/posts'
 import { formatMoscowDate } from '../../../../lib/datetime'
 import type { Media } from '../../../../payload-types'
 
 export const dynamic = 'force-dynamic'
 
+// ⚠️ ПАРАМЕТР МАРШРУТА УЖЕ ДЕКОДИРОВАН (промт КАРМАНА #905, замер 02.12).
+//
+// Next декодирует параметры маршрута сам: `next/dist/shared/lib/router/utils/
+// route-matcher.js` → `decodeURIComponent` для каждого параметра (а сервер
+// зовёт этот матчер в `server/base-server.js` → `getRouteMatcher`). Замер на
+// нашем own next 16.4.5:
+//
+//   '/news/%25'          → params.slug = '%'   (уже декодирован)
+//   '/news/%D0%BC%D1%8B' → params.slug = 'мы'  (уже декодирован)
+//   '/news/%'            → DecodeError → Next отвечает 400 сам
+//
+// Раньше здесь стояло `decodeURIComponent(slug)` — ВТОРОЕ декодирование. Для
+// нормального слага оно было безобидным no-op, а `/news/%25` (корректная
+// кодировка знака «%») приходил как params.slug = '%', и второй
+// `decodeURIComponent('%')` бросал `URIError: URI malformed` — страница падала
+// 500 вместо 404 на мусорном адресе.
+//
+// Правило: параметр берём КАК ЕСТЬ. Проверка — `page.test.ts` рядом.
 type Args = { params: Promise<{ slug: string }> }
 
 export async function generateMetadata({ params }: Args): Promise<Metadata> {
   const { slug } = await params
-  const post = await findPostBySlug(decodeURIComponent(slug))
+  const post = await findPostBySlug(slug)
   if (!post) return { title: 'Новость не найдена' }
   const cover = post.cover && typeof post.cover === 'object' ? (post.cover as Media).url : null
   return {
@@ -31,12 +49,15 @@ export async function generateMetadata({ params }: Args): Promise<Metadata> {
 
 export default async function PostPage({ params }: Args) {
   const { slug } = await params
-  const post = await findPostBySlug(decodeURIComponent(slug))
+  const post = await findPostBySlug(slug)
   if (!post) notFound()
 
   const date = post.date ?? post.publishedAt ?? null
   const cover = post.cover && typeof post.cover === 'object' ? (post.cover as Media) : null
-  const gallery = (post.gallery ?? []).filter((m): m is Media => !!m && typeof m === 'object')
+  // Сетка — снимки БЕЗ обложки: обложка уже показана шапкой материала, а в
+  // поле `gallery` она лежит среди остальных (её кладёт туда приёмник), так
+  // что без этого правила одна и та же фотография выходила на странице дважды.
+  const gallery = postGalleryPhotos(post)
   const sourceUrl = post.source?.sourceUrl ?? null
 
   return (
@@ -61,7 +82,7 @@ export default async function PostPage({ params }: Args) {
           <div className="post__body">
             <RichText data={post.content} mediaMap={mediaMapOf(post)} />
           </div>
-          {gallery.length > 1 ? (
+          {gallery.length > 0 ? (
             <div className="photo-grid post__gallery">
               {gallery.map((m) =>
                 m.url ? (

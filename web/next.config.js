@@ -5,8 +5,9 @@ import { withPayload } from '@payloadcms/next/withPayload'
 
 // Константы из `src/lib/esa.ts` импортом НЕ берём: конфиг Next читается и на
 // этапе, где TypeScript ещё не собран. Дублирование — источник расхождения, а
-// потому оно проверяется тестом ниже: при divergence origin в CSP разошёлся бы
-// с адресом, на который ЕСА реально отдаёт токен, и вход сломался бы молча.
+// потому оно проверяется тестом `src/lib/auth/esaConfig.test.ts`: при
+// divergence origin в CSP разошёлся бы с адресом, на который ЕСА реально
+// отдаёт токен, и вход сломался бы молча.
 const ESA_ORIGIN_PUNYCODE = 'https://xn--b1ae3a1a.xn--80adkdyec4j.xn--p1ai'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))

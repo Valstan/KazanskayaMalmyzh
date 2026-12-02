@@ -16,6 +16,9 @@ import {
   FEST_DATE_WEEKDAY,
   FEST_DATE_YEAR,
   NEXT_FEST_YEAR,
+  ORG_PHONE_CARNIVAL,
+  ORG_PHONE_TRADE,
+  phoneLabelAscii,
   SESSION_COOKIE_PREFIX,
   SITE_URL,
 } from './site'
@@ -215,8 +218,40 @@ describe('год следующего праздника выводится из
   })
 })
 
-describe('сессионная cookie админки: префикс __Host- (#285)', () => {
-  it('префикс начинается с __Host-', () => {
+describe('телефоны оргкомитета — один источник (разбор #905)', () => {
+  // ⚠️ ПОЧЕМУ ТАК СТРОГО. Телефоны были написаны в четырёх местах (подвал,
+  // FAQ на /program, машинный llms.txt, летопись годов), и правка одной копии
+  // оставляла три другие со старым номером. Сведение к одному месту должно
+  // дать ПОБАЙТНО прежний вывод — поэтому оба вида дефиса зафиксированы
+  // явно: на сайте — неразрывный (U+2011), в текстовых файлах — обычный.
+  it('подпись на сайте — неразрывный дефис, как было', () => {
+    expect(ORG_PHONE_CARNIVAL.label).toBe('(83347) 2‑22‑28')
+    expect(ORG_PHONE_TRADE.label).toBe('(83347) 2‑28‑83')
+    expect(ORG_PHONE_CARNIVAL.tel).toBe('+78334722228')
+    expect(ORG_PHONE_TRADE.tel).toBe('+78334722883')
+  })
+
+  it('в текстовых файлах — обычный дефис, как было', () => {
+    expect(phoneLabelAscii(ORG_PHONE_CARNIVAL.label)).toBe('(83347) 2-22-28')
+    expect(phoneLabelAscii(ORG_PHONE_TRADE.label)).toBe('(83347) 2-28-83')
+  })
+
+  it('номер не написан руками больше нигде', () => {
+    const consumers = [
+      'src/app/(frontend)/layout.tsx',
+      'src/lib/seo.ts',
+      'src/app/llms.txt/route.ts',
+      'src/lib/years.ts',
+    ]
+    const offenders = consumers.filter((file) => {
+      const text = readFileSync(resolve(WEB_ROOT, file), 'utf8')
+      return /83347|7833472/.test(text)
+    })
+    expect(offenders).toEqual([])
+  })
+})
+
+describe('сессионная cookie админки: префикс __Host- (#285)', () => {  it('префикс начинается с __Host-', () => {
     expect(SESSION_COOKIE_PREFIX.startsWith('__Host-')).toBe(true)
   })
 

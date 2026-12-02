@@ -14,14 +14,11 @@ import { findPublished } from './published'
 // Теперь все публичные страницы читают published одним хелпером: правило,
 // сортировка, предел и обработка отказа — в одном месте.
 
-export const RUBRIC_LABEL: Record<string, string> = {
-  festival: 'Праздник',
-  prep: 'Подготовка и заявки',
-  crafts: 'Ремёсла и мастера',
-  culture: 'Культура района',
-  history: 'История',
-  other: 'Другое',
-}
+// Подписи рубрик — из общего источника (`lib/rubrics.ts`). Раньше список рубрик
+// был написан здесь руками, а в селекте админки и в списке приёмника — ещё
+// дважды; новая рубрика в админке молча оставалась без подписи в ленте
+// (разбор #905).
+export { RUBRIC_LABEL } from './rubrics'
 
 export const POSTS_PER_PAGE = 20
 
@@ -71,6 +68,44 @@ export const postIdFromAddress = (address: string): number | null => {
   if (!/^\d+$/.test(address)) return null
   const id = Number(address)
   return Number.isSafeInteger(id) && id > 0 ? id : null
+}
+
+/**
+ * Фотографии материала для сетки на странице — БЕЗ обложки.
+ *
+ * ⚠️ ПОЧЕМУ (промт КАРМАНА #905, замер 02.12). Приёмник ВК кладёт в поле
+ * `gallery` все переложенные фото, ПЕРВОЕ из которых — обложка
+ * (`lib/ingest.ts` → `buildPostData`: `cover: mediaIds[0]`, `gallery: mediaIds`).
+ * Страница материала показывала обложку отдельно (шапкой) и потом — всю
+ * галерею целиком: то есть одна и та же фотография выходила на странице
+ * дважды.
+ *
+ * Правило: в сетке — только те снимки, которых ещё не было шапкой. Ни одна
+ * фотография с публичной страницы не исчезает: обложка остаётся обложкой,
+ * остальные — в сетке. Обратная сторона прежнего условия (`gallery.length > 1`
+ * по всей галерее) тоже ушла: материал с ОДНИМ снимком и без обложки этот
+ * снимок вообще не показывал — он лежал в поле, а сетка не рисовалась.
+ *
+ * ⚠️ Правило прежнее (красный прогон против него — в `posts.test.ts`): сетка
+ * показывала ВСЮ галерею целиком.
+ */
+export const postGalleryPhotos = (post: {
+  cover?: unknown
+  gallery?: unknown
+}): Media[] => {
+  const gallery = Array.isArray(post.gallery)
+    ? post.gallery.filter((m): m is Media => !!m && typeof m === 'object')
+    : []
+  // Обложка — развёрнутая (объект) или просто id (если связи не развернулись):
+  // в обоих случаях это тот же самый снимок, и в сетке ему не место.
+  const coverId =
+    post.cover && typeof post.cover === 'object'
+      ? (post.cover as Media).id
+      : typeof post.cover === 'number'
+        ? post.cover
+        : undefined
+  if (coverId === undefined) return gallery
+  return gallery.filter((m) => m.id !== coverId)
 }
 
 export const toCard = (post: Post): PostCard => ({
