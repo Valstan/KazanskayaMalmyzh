@@ -64,3 +64,67 @@ export function venueIconFor(name: string): VenueIconKey | null {
   for (const rule of RULES) if (rule.test.test(name)) return rule.key
   return null
 }
+
+// ── Группировка афиши по площадкам ──────────────────────────────────────────
+
+/** Событие афиши — те поля, что нужны для группировки по площадкам. */
+export type VenueEvent = {
+  title: string
+  startDate: string
+  endDate?: string | null
+  /** Площадка / сцена — по контракту поля это ИМЯ площадки. */
+  venue?: string | null
+  /** Место проведения — «где именно» (адрес, ориентир). */
+  location?: string | null
+}
+
+export type VenueGroup = { name: string; icon: VenueIconKey | null; items: (VenueItem & { time: string })[] }
+
+const fmtTime = new Intl.DateTimeFormat('ru-RU', {
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Europe/Moscow',
+})
+
+/**
+ * Имя площадки события.
+ *
+ * Площадка — это поле `venue` («Площадка / сцена … Группирует программу по
+ * площадкам» — так поле описано в админке). `location` («Место проведения») —
+ * про другое: это адрес или ориентир («где именно»), и он в название площадки
+ * не годится: по адресу не подобрать пиктограмму, а решение владельца «адреса не
+ * указываем сознательно» (PENDING, карта праздника) их на публичной странице и
+ * не показывает.
+ *
+ * ⚠️ БЫЛО: `location || venue` — то есть первым бралось «Место проведения».
+ * Это противоречило и контракту поля, и трём другим местам проекта: `lib/seo.ts`
+ * берёт площадку из `venue`, `ProgramLive` показывает `venue` первым, пиктограммы
+ * подбираются по названию площадки.
+ *
+ * Если площадка не заполнена — берём место проведения: прежнее поведение для
+ * таких событий сохранено (иначе они выпали бы из карты совсем).
+ */
+export const venueNameOf = (event: { venue?: string | null; location?: string | null }): string =>
+  (event.venue ?? '').trim() || (event.location ?? '').trim()
+
+/**
+ * Площадки собираются из официальной афиши (опубликованные Events): группируем
+ * по площадке, порядок групп — по времени первого события, события внутри
+ * площадки — по compareVenueItems (равное начало: точечное перед длящимся).
+ */
+export function groupByVenue(events: VenueEvent[]): VenueGroup[] {
+  const groups = new Map<string, VenueGroup>()
+  for (const e of events) {
+    const name = venueNameOf(e)
+    if (!name) continue
+    const start = new Date(e.startDate)
+    if (Number.isNaN(start.getTime())) continue
+    const endDate = e.endDate ? new Date(e.endDate) : null
+    const end = endDate && !Number.isNaN(endDate.getTime()) ? endDate.getTime() : null
+    const time = end !== null ? `${fmtTime.format(start)}–${fmtTime.format(end)}` : fmtTime.format(start)
+    if (!groups.has(name)) groups.set(name, { name, icon: venueIconFor(name), items: [] })
+    groups.get(name)!.items.push({ time, title: e.title, start: start.getTime(), end })
+  }
+  for (const g of groups.values()) g.items.sort(compareVenueItems)
+  return [...groups.values()]
+}

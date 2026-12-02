@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 
 import { festivalJsonLd } from '../../lib/seo'
+import { FEST_DATE_YEAR } from '../../lib/site'
 import { HomeHero } from './_components/Hero'
 import { NotifyForm } from './_components/NotifyForm'
 
@@ -72,7 +73,7 @@ export default function HomePage() {
         <p className="kicker">Малмыж · вспоминаем ярмарку · ждём 2027 год</p>
         <h1>Ярмарка живёт в памяти. И ждёт нового лета.</h1>
         <p className="hero__meta hero__meta--future">
-          В 2026 году праздник не состоялся и перенесён не будет. Дата ярмарки 2027 года пока не объявлена.
+          В {FEST_DATE_YEAR} году праздник не состоялся и перенесён не будет. Дата ярмарки 2027 года пока не объявлена.
         </p>
         <p className="hero__theme">
           А пока — листаем фотолетопись, вспоминаем голоса, костюмы и ремёсла и планируем поездку в Малмыж без спешки.
@@ -126,7 +127,7 @@ export default function HomePage() {
             ))}
           </div>
           <p className="memory-note">
-            В 2026 году этих сцен не было. Мы не стираем отмену из истории, но и не остаёмся в ней: храним прошлые годы и ждём, когда ярмарочная улица снова зашумит.
+            В {FEST_DATE_YEAR} году этих сцен не было. Мы не стираем отмену из истории, но и не остаёмся в ней: храним прошлые годы и ждём, когда ярмарочная улица снова зашумит.
           </p>
         </section>
 

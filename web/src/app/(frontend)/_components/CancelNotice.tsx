@@ -5,6 +5,7 @@ import {
   FEST_CANCEL_LEAD,
   FEST_CANCEL_NOTE,
   FEST_CANCEL_TITLE,
+  FEST_DATE_YEAR,
 } from '../../../lib/site'
 
 // Объявление об отмене праздника. Один источник текста на весь сайт: широкая
@@ -26,7 +27,7 @@ export function CancelBanner() {
           <p className="fest-cancel__text">
             {FEST_CANCEL_LEAD} {FEST_CANCEL_NOTE}
           </p>
-          <p className="fest-cancel__meta">Решение о 2026 годе объявлено {FEST_CANCEL_ANNOUNCED}</p>
+          <p className="fest-cancel__meta">Решение о {FEST_DATE_YEAR} годе объявлено {FEST_CANCEL_ANNOUNCED}</p>
         </div>
       </div>
     </aside>

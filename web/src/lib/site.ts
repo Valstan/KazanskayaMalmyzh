@@ -14,14 +14,89 @@ export const SITE_URL = process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:
 export const SESSION_COOKIE_PREFIX = '__Host-payload'
 
 export const SITE_NAME = 'Ярмарка Казанская в Малмыже'
+
+// ── Дата праздника ────────────────────────────────────────────────────────────
+//
+// ⚠️ БЫЛО: `FEST_DATE_ISO` + две ручные формы (`FEST_DATE_HUMAN`,
+// `FEST_DATE_HUMAN_PREP`) + ЕЩЁ ДЕВЯТЬ копий даты по текстам сайта — `layout.tsx`
+// (три), `program/page.tsx` (два), `map/page.tsx`, `llms.txt/route.ts`, `seo.ts`
+// (два). Копии никто не обновлял: возврат праздника (правка `FEST_DATE_ISO`, см.
+// `AGENTS.md` §Режим сайта) увёл бы одни тексты на новую дату, а другие остались бы
+// со старой — и сайт показывал бы две разные даты праздника.
+//
+// Теперь `FEST_DATE_ISO` — единственный источник, остальные формы выводятся из
+// него. Месяц и день недели берутся из таблиц, а не из `Intl`: результат не должен
+// зависеть от локали машины (CI, бокс, ноутбук владельца — ICU везде один, но
+// полагаться на это в текстах сайта незачем).
+//
+// Формат даты — тот же, что был: «25 июля 2026», «суббота, 25 июля 2026»,
+// «в субботу, 25 июля 2026 года». Ничего в текстах не поменялось — изменилось
+// только то, откуда берётся дата.
+
 export const FEST_DATE_ISO = '2026-07-25'
-export const FEST_DATE_HUMAN = 'суббота, 25 июля 2026'
-// Та же дата в предложном падеже. Именительный годится только там, где дата
-// стоит отдельной репликой («суббота, 25 июля 2026 · г. Малмыж»); внутри
-// фразы он даёт «Ярмарка суббота, 25 июля 2026 не состоялась». Падеж —
-// свойство языка, а не вёрстки, поэтому живёт рядом с самой датой: назначат
-// новую — правятся обе строки разом и рассинхрона не будет.
-export const FEST_DATE_HUMAN_PREP = 'в субботу, 25 июля 2026 года'
+
+/** Месяцы в родительном падеже — как в дате («25 июля»). */
+const MONTHS_GENITIVE = [
+  'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+  'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
+]
+
+/** Дни недели: именительный и винительный («в субботу»). */
+const WEEKDAYS = [
+  { nom: 'воскресенье', acc: 'воскресенье' },
+  { nom: 'понедельник', acc: 'понедельник' },
+  { nom: 'вторник', acc: 'вторник' },
+  { nom: 'среда', acc: 'среду' },
+  { nom: 'четверг', acc: 'четверг' },
+  { nom: 'пятница', acc: 'пятницу' },
+  { nom: 'суббота', acc: 'субботу' },
+]
+
+const capitalize = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1)
+
+type FestDate = { day: number; month: string; year: number; weekday: { nom: string; acc: string } }
+
+/**
+ * Разбор даты праздника из ISO — строгий.
+ *
+ * `2026-02-30` — это 2 марта, а не 30 февраля, и такая опечатка тихо разъехала бы
+ * тексты сайта. Разбор возвращает пустоту, а не бросает исключение: `site.ts` читает
+ * почти каждая страница, и опечатка в дате не должна ронять сайт целиком. Саму
+ * опечатку ловит тест `site.test.ts` — до выкатки.
+ */
+const parseFestDate = (iso: string): FestDate | null => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim())
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null
+  const date = new Date(`${iso.trim()}T12:00:00Z`)
+  if (Number.isNaN(date.getTime())) return null
+  if (date.getUTCDate() !== day || date.getUTCMonth() + 1 !== month || date.getUTCFullYear() !== year) return null
+  const weekday = WEEKDAYS[date.getUTCDay()]
+  if (!weekday) return null
+  return { day, month: MONTHS_GENITIVE[month - 1], year, weekday }
+}
+
+const festDate = parseFestDate(FEST_DATE_ISO)
+
+/** Год праздника: «2026». */
+export const FEST_DATE_YEAR = festDate ? String(festDate.year) : FEST_DATE_ISO.slice(0, 4)
+/** Дата без дня недели: «25 июля 2026». */
+export const FEST_DATE_SHORT = festDate ? `${festDate.day} ${festDate.month} ${festDate.year}` : FEST_DATE_ISO
+/** То же с «года»: «25 июля 2026 года». */
+export const FEST_DATE_SHORT_YEAR = festDate ? `${festDate.day} ${festDate.month} ${festDate.year} года` : FEST_DATE_ISO
+/** День недели в трёх формах: «суббота», «субботу», «Суббота». */
+export const FEST_DATE_WEEKDAY = {
+  nom: festDate ? festDate.weekday.nom : FEST_DATE_ISO,
+  acc: festDate ? festDate.weekday.acc : FEST_DATE_ISO,
+  cap: festDate ? capitalize(festDate.weekday.nom) : FEST_DATE_ISO,
+}
+/** Дата отдельной репликой: «суббота, 25 июля 2026». */
+export const FEST_DATE_HUMAN = festDate ? `${festDate.weekday.nom}, ${FEST_DATE_SHORT}` : FEST_DATE_ISO
+/** Дата внутри фразы: «в субботу, 25 июля 2026 года». */
+export const FEST_DATE_HUMAN_PREP = festDate ? `в ${festDate.weekday.acc}, ${FEST_DATE_SHORT_YEAR}` : FEST_DATE_ISO
 export const FEST_THEME = '«Мы Вятские — люди хватские!»'
 
 // Отмена праздника (объявлено 24.07.2026, новая дата не назначена). Один флаг на
@@ -32,9 +107,10 @@ export const FEST_THEME = '«Мы Вятские — люди хватские!�
 // «праздник в силе» станут для него мёртвым кодом (Countdown, live-режим).
 export const FEST_CANCELLED: boolean = true
 export const FEST_CANCEL_TITLE = 'Смотрим вперёд — к 2027 году'
-export const FEST_CANCEL_LEAD =
-  'Ярмарка Казанская, запланированная на 25 июля 2026 года, не состоится.'
-export const FEST_CANCEL_NOTE = 'Праздник 2026 года не будет перенесён; ждём новостей о Ярмарке 2027 года.'
+// Дата и год в текстах отмены — из FEST_DATE_ISO, а не литералом: иначе при
+// возврате праздника объявление об отмене осталось бы с датой прошлого года.
+export const FEST_CANCEL_LEAD = `Ярмарка Казанская, запланированная на ${FEST_DATE_SHORT_YEAR}, не состоится.`
+export const FEST_CANCEL_NOTE = `Праздник ${FEST_DATE_YEAR} года не будет перенесён; ждём новостей о Ярмарке 2027 года.`
 export const FEST_CANCEL_ANNOUNCED = '24 июля 2026'
 
 // Каталог сервисов Малмыжа (единая точка входа экосистемы, директива brain от

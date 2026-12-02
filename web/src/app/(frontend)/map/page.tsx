@@ -2,8 +2,8 @@ import type { Metadata } from 'next'
 import Image from 'next/image'
 
 import { findGlobal, findPublished } from '../../../lib/published'
-import { FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_NOTE } from '../../../lib/site'
-import { compareVenueItems, venueIconFor, type VenueIconKey, type VenueItem } from '../../../lib/venues'
+import { FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_NOTE, FEST_DATE_SHORT, FEST_DATE_YEAR } from '../../../lib/site'
+import { groupByVenue, type VenueGroup } from '../../../lib/venues'
 import { CancelPlate } from '../_components/CancelNotice'
 import { Hero } from '../_components/Hero'
 import { VenueIcon } from '../_components/VenueIcon'
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   title: 'Карта праздника',
   description: FEST_CANCELLED
     ? `${FEST_CANCEL_LEAD} ${FEST_CANCEL_NOTE} Ниже — площадки, сцены и маршрут шествия, как они планировались.`
-    : 'Карта Ярмарки Казанской: площадки, сцены, маршрут карнавального шествия, торговые ряды. Малмыж, 25 июля 2026.',
+    : `Карта Ярмарки Казанской: площадки, сцены, маршрут карнавального шествия, торговые ряды. Малмыж, ${FEST_DATE_SHORT}.`,
 }
 
 const TYPE_LABEL: Record<string, string> = {
@@ -28,43 +28,6 @@ const TYPE_LABEL: Record<string, string> = {
   wc: 'Туалеты',
   medical: 'Медпункт',
   other: '',
-}
-
-const fmtTime = new Intl.DateTimeFormat('ru-RU', {
-  hour: '2-digit',
-  minute: '2-digit',
-  timeZone: 'Europe/Moscow',
-})
-
-type VenueGroup = { name: string; icon: VenueIconKey | null; items: (VenueItem & { time: string })[] }
-
-// Площадки собираются из официальной афиши (опубликованные Events): группируем по
-// location, порядок групп — по времени первого события, события внутри площадки —
-// по compareVenueItems (равное начало: точечное перед длящимся). Схемы территории
-// от оргкомитета в 2026 году нет, поэтому «карта» = где что происходит и когда.
-function groupByVenue(
-  events: {
-    title: string
-    startDate: string
-    endDate?: string | null
-    venue?: string | null
-    location?: string | null
-  }[],
-): VenueGroup[] {
-  const groups = new Map<string, VenueGroup>()
-  for (const e of events) {
-    const name = (e.location || e.venue || '').trim()
-    if (!name) continue
-    const start = new Date(e.startDate)
-    if (Number.isNaN(start.getTime())) continue
-    const endDate = e.endDate ? new Date(e.endDate) : null
-    const end = endDate && !Number.isNaN(endDate.getTime()) ? endDate.getTime() : null
-    const time = end !== null ? `${fmtTime.format(start)}–${fmtTime.format(end)}` : fmtTime.format(start)
-    if (!groups.has(name)) groups.set(name, { name, icon: venueIconFor(name), items: [] })
-    groups.get(name)!.items.push({ time, title: e.title, start: start.getTime(), end })
-  }
-  for (const g of groups.values()) g.items.sort(compareVenueItems)
-  return [...groups.values()]
 }
 
 export default async function MapPage() {
@@ -98,7 +61,7 @@ export default async function MapPage() {
         <section className="section section--tight">
           {FEST_CANCELLED && (
             <CancelPlate>
-              {FEST_CANCEL_LEAD} Площадки и маршрут ниже — планы 2026 года, они не будут развёрнуты.{' '}
+              {FEST_CANCEL_LEAD} Площадки и маршрут ниже — планы {FEST_DATE_YEAR} года, они не будут развёрнуты.{' '}
               {FEST_CANCEL_NOTE}
             </CancelPlate>
           )}
@@ -122,7 +85,7 @@ export default async function MapPage() {
               <h2>Площадки праздника</h2>
               <p>
                 {FEST_CANCELLED
-                  ? 'Праздник разворачивается в центре города: в городском парке и сквере, на центральных улицах, на стадионе и в РЦКД. Ниже — как это планировалось в 2026 году; в силу расписание не вступит.'
+                  ? `Праздник разворачивается в центре города: в городском парке и сквере, на центральных улицах, на стадионе и в РЦКД. Ниже — как это планировалось в ${FEST_DATE_YEAR} году; в силу расписание не вступит.`
                   : 'Всё происходит в центре города: в городском парке и сквере, на центральных улицах, на стадионе и в РЦКД. Вот что и во сколько идёт на каждой площадке.'}
               </p>
               <div className="venues">

@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 
 import { Hero } from '../_components/Hero'
-import { galleryStories } from '../../../lib/galleryPhotos'
+import { galleryStories, uniqueCredits } from '../../../lib/galleryPhotos'
 import { findPublished } from '../../../lib/published'
 
 // Альбомы приходят из БД — по той же причине, что на /program и /map (G203).
@@ -15,12 +15,10 @@ export const metadata: Metadata = {
     'Фотографии Ярмарки Казанской в Малмыже историями: карнавальное шествие, сцена и открытие, Город мастеров, награждение — кадры разных лет.',
 }
 
-const uniqueCredits = (photos: { credit: { label: string; url: string | null } }[]) => {
-  const map = new Map<string, string | null>()
-  for (const p of photos) if (!map.has(p.credit.label)) map.set(p.credit.label, p.credit.url)
-  return [...map.entries()]
-}
-
+// Источники фотографий — тем же правилом, что и на /istochniki-foto: уникальные
+// публикации по ССЫЛКЕ (общий хелпер `uniqueCredits`). Раньше источники
+// схлопывались по подписи, и кадры из других постов одного паблика уезжали к
+// чужому источнику (разбор #538).
 export default async function GalleryPage() {
   // Альбомы — тем же путём, что афиша на /program и /map: published отбирает
   // один хелпер, отказ по базе виден в журнале, страница отдаёт заглушку.
@@ -77,15 +75,15 @@ export default async function GalleryPage() {
             </div>
             <p className="muted story__credits">
               Фото:{' '}
-              {uniqueCredits(s.photos).map(([label, url], i) => (
-                <span key={label}>
+              {uniqueCredits(s.photos).map((credit, i) => (
+                <span key={credit.url ?? credit.label}>
                   {i > 0 ? ' · ' : ''}
-                  {url ? (
-                    <a href={url} rel="nofollow noopener noreferrer" target="_blank">
-                      {label}
+                  {credit.url ? (
+                    <a href={credit.url} rel="nofollow noopener noreferrer" target="_blank">
+                      {credit.label}
                     </a>
                   ) : (
-                    label
+                    credit.label
                   )}
                 </span>
               ))}

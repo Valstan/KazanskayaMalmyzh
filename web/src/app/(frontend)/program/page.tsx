@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 
 import { festivalJsonLd, programFaq, programFaqJsonLd } from '../../../lib/seo'
 import { findPublished } from '../../../lib/published'
-import { FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_NOTE } from '../../../lib/site'
+import { FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_NOTE, FEST_DATE_SHORT, FEST_DATE_YEAR } from '../../../lib/site'
 import { Hero, Figure } from '../_components/Hero'
 import { CancelPlate } from '../_components/CancelNotice'
 import { ProgramLive, type ProgramEvent } from '../_components/ProgramLive'
@@ -18,8 +18,8 @@ export const metadata: Metadata = {
   alternates: { canonical: '/program' },
   title: 'Программа праздника',
   description: FEST_CANCELLED
-    ? `${FEST_CANCEL_LEAD} ${FEST_CANCEL_NOTE} Ниже сохранена планировавшаяся программа 2026 года: шествие, Город мастеров, Этногород, сцена и фейерверк.`
-    : 'Программа Ярмарки Казанской — 2026: карнавальное шествие, Город мастеров, Этногород, сцена, торговые ряды и фейерверк. 25 июля 2026, Малмыж.',
+    ? `${FEST_CANCEL_LEAD} ${FEST_CANCEL_NOTE} Ниже сохранена планировавшаяся программа ${FEST_DATE_YEAR} года: шествие, Город мастеров, Этногород, сцена и фейерверк.`
+    : `Программа Ярмарки Казанской — ${FEST_DATE_YEAR}: карнавальное шествие, Город мастеров, Этногород, сцена, торговые ряды и фейерверк. ${FEST_DATE_SHORT}, Малмыж.`,
 }
 
 export default async function ProgramPage() {
@@ -43,7 +43,7 @@ export default async function ProgramPage() {
 
       <Hero
         image="hero-fair"
-        kicker={FEST_CANCELLED ? '25 июля 2026 — отменено' : '25 июля 2026'}
+        kicker={FEST_CANCELLED ? `${FEST_DATE_SHORT} — отменено` : FEST_DATE_SHORT}
         title="Программа праздника"
         subtitle={
           FEST_CANCELLED
@@ -59,7 +59,7 @@ export default async function ProgramPage() {
         {FEST_CANCELLED && (
           <CancelPlate>
             {FEST_CANCEL_LEAD} Ни один из пунктов ниже не состоится — расписание оставлено как память о
-            планах 2026 года. {FEST_CANCEL_NOTE}
+            планах {FEST_DATE_YEAR} года. {FEST_CANCEL_NOTE}
           </CancelPlate>
         )}
 
@@ -94,7 +94,7 @@ export default async function ProgramPage() {
             />
             <div className="notice">
               {FEST_CANCELLED
-                ? 'Так праздник был устроен из года в год. В 2026 году он отменён — о новой дате сообщим на сайте.'
+                ? `Так праздник был устроен из года в год. В ${FEST_DATE_YEAR} году он отменён — о новой дате сообщим на сайте.`
                 : 'Праздник начинается в 9 утра субботы. Центр города в этот день перекрыт для автотранспорта — планируйте дорогу заранее.'}
             </div>
           </section>
