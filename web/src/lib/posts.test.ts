@@ -7,7 +7,7 @@
 // страницы), а `posts.ts` берёт только чистые функции — и проверяется без БД.
 import { describe, expect, it } from 'vitest'
 
-import { POSTS_PER_PAGE, RUBRIC_LABEL, toCard } from './posts'
+import { POSTS_PER_PAGE, postAddress, postIdFromAddress, RUBRIC_LABEL, toCard } from './posts'
 import type { Post } from '../payload-types'
 
 const post = (over: Partial<Post> = {}): Post =>
@@ -94,5 +94,35 @@ describe('мелочи ленты', () => {
 
   it('размер ленты на страницу — прежний', () => {
     expect(POSTS_PER_PAGE).toBe(20)
+  })
+})
+
+// ⚠️ ЗАЧЕМ ЭТОТ НАБОР (промт КАРМАНА #887, замер 02.12): пустой слаг — это не
+// адрес, а его отсутствие. Раньше `post.slug ?? String(post.id)` подставлял id
+// только когда слага НЕ БЫЛО (null/undefined), а пустая строка проходила как
+// есть: ссылка из ленты вела на `/news/` (на ленту), а материал оставался
+// недостижимым. Теперь адрес у материста всегда есть.
+describe('адрес материала', () => {
+  it('слаг — как есть', () => {
+    expect(postAddress(post())).toBe('zagolovok')
+  })
+
+  it('пустой слаг — id, а не пустой адрес', () => {
+    expect(postAddress(post({ slug: '' }))).toBe('1')
+    expect(postAddress(post({ slug: null }))).toBe('1')
+    expect(postAddress(post({ slug: undefined }))).toBe('1')
+  })
+
+  it('в ленте — тот же адрес, что и на странице материала', () => {
+    expect(toCard(post({ slug: '' })).slug).toBe('1')
+    expect(toCard(post({ slug: 'zagolovok' })).slug).toBe('zagolovok')
+  })
+
+  it('числовой адрес — id, не-числовой — нет', () => {
+    expect(postIdFromAddress('5')).toBe(5)
+    expect(postIdFromAddress('abc')).toBeNull()
+    expect(postIdFromAddress('')).toBeNull()
+    expect(postIdFromAddress('-1')).toBeNull()
+    expect(postIdFromAddress('1.5')).toBeNull()
   })
 })

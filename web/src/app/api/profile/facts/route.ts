@@ -4,6 +4,7 @@ import { getPayload } from 'payload'
 import config from '@payload-config'
 
 import { readSessionFromRequest } from '../../../../lib/auth/session'
+import { readJsonBody } from '../../../../lib/jsonBody'
 import { upsertFact } from '../../../../lib/profile'
 
 // POST /api/profile/facts — записать один факт о себе.
@@ -22,12 +23,11 @@ export async function POST(req: NextRequest): Promise<Response> {
     return NextResponse.json({ error: 'нужен вход' }, { status: 401 })
   }
 
-  let body: { key?: unknown; value?: unknown }
-  try {
-    body = (await req.json()) as { key?: unknown; value?: unknown }
-  } catch {
-    return NextResponse.json({ error: 'тело запроса не разобрано' }, { status: 400 })
-  }
+  // Тело — объект. `null` разбирается в JSON без ошибки, но обращение к полю
+  // тела упало бы TypeError'ом (500 вместо 400) — см. `lib/jsonBody.ts`.
+  const parsed = await readJsonBody<{ key?: unknown; value?: unknown }>(req)
+  if (!parsed.ok) return NextResponse.json({ error: 'тело запроса не разобрано' }, { status: 400 })
+  const body = parsed.body
 
   const payload = await getPayload({ config })
   const result = await upsertFact(payload, session.sub, {

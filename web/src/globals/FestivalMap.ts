@@ -3,6 +3,7 @@ import type { GlobalConfig } from 'payload'
 import { adminOrEditor } from '../access/adminOrEditor'
 import { anyone } from '../access/anyone'
 import { revalidateFestivalMap } from '../hooks/revalidateFestivalMap'
+import { MAP_POINT_OPTIONS } from '../lib/mapPoints'
 
 // season-MVP «Карта фестиваля». Глобал (одна карта на фестиваль): план территории
 // картинкой + список объектов (еда/парковка/туалеты/сцены). Asset плана — это просто
@@ -49,15 +50,10 @@ export const FestivalMap: GlobalConfig = {
           type: 'select',
           label: 'Тип',
           defaultValue: 'other',
-          options: [
-            { label: 'Сцена', value: 'stage' },
-            { label: 'Еда', value: 'food' },
-            { label: 'Вход', value: 'entrance' },
-            { label: 'Парковка', value: 'parking' },
-            { label: 'Туалеты', value: 'wc' },
-            { label: 'Медпункт', value: 'medical' },
-            { label: 'Другое', value: 'other' },
-          ],
+          // Типы — из общего источника (`lib/mapPoints.ts`): раньше список был
+          // продублирован в селекте админки и в подписях публичной карты, и
+          // новый тип на карте молча оставался без подписи.
+          options: MAP_POINT_OPTIONS.map((option) => ({ ...option })),
         },
         {
           name: 'note',
