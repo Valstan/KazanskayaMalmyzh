@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest'
 
 import { Users } from '../collections/Users'
 
+import { YEARS, yearsIndexDescription } from './years'
+
 import {
   FEST_DATE_HUMAN,
   FEST_DATE_HUMAN_PREP,
@@ -15,6 +17,7 @@ import {
   FEST_DATE_SHORT_YEAR,
   FEST_DATE_WEEKDAY,
   FEST_DATE_YEAR,
+  FEST_THEME,
   NEXT_FEST_YEAR,
   ORG_PHONE_CARNIVAL,
   ORG_PHONE_TRADE,
@@ -249,6 +252,79 @@ describe('телефоны оргкомитета — один источник 
     })
     expect(offenders).toEqual([])
   })
+})
+
+// ── Тема карнаваля: один источник, а не четыре копии (разбор #920) ──────────
+//
+// ⚠️ ЧТО БЫЛО: тема года («Мы Вятские — люди хватские!») была написана в
+// ЧЕТЫРЁХ местах: `lib/site.ts` (`FEST_THEME`), запасной текст программы на
+// `/program`, описание страницы `/years` и запись 2026 года в летописи
+// (`lib/years.ts`).
+//
+// Расхождение было бы МОЛЧАЛИВЫМ — ровно как с датой и годом (разборы #538,
+// #832). При возврате праздника владелец правит тему в `FEST_THEME` и в
+// летописи (так написано в `AGENTS.md` §Режим сайта), а текст программы и
+// описание `/years` остались бы со старой темой: на сайте жили бы две разные
+// темы года.
+//
+// Теперь `FEST_THEME` — источник для текстов сайта, летопись — источник для
+// страницы летописи, а сторож проверяет, что тема ТЕКУЩЕГО года в летописи и
+// в `FEST_THEME` — одна и та же. То есть при возврате праздника нельзя забыть
+// ни одну из двух правок: забытая тихо разъезжалась бы.
+
+/** Файлы, где тема года обязана приходить из `lib/site.ts` или из летописи. */
+const THEME_SOURCES = [
+  'src/app/(frontend)/page.tsx',
+  'src/app/(frontend)/layout.tsx',
+  'src/app/(frontend)/map/page.tsx',
+  'src/app/(frontend)/program/page.tsx',
+  'src/app/(frontend)/years/page.tsx',
+  'src/app/llms.txt/route.ts',
+  'src/lib/seo.ts',
+  'src/lib/years.ts',
+  'src/lib/site.ts',
+]
+
+/**
+ * Где тема живёт своим текстом: константа (`lib/site.ts`) и летопись
+ * (`lib/years.ts`). Летопись — историческая запись: при смене темы следующего
+ * года прошлый год обязан остаться своим.
+ */
+const THEME_ALLOWED = new Set(['src/lib/site.ts', 'src/lib/years.ts'])
+
+describe('тема карнаваля — один источник (разбор #920)', () => {
+  const bareTheme = FEST_THEME.replace(/[«»]/g, '')
+
+  it('тема текущего года в летописи совпадает с FEST_THEME', () => {
+    const entry = YEARS.find((y) => y.year === Number(FEST_DATE_YEAR))
+    expect(entry).toBeDefined()
+    expect(entry?.theme).toBe(bareTheme)
+  })
+
+  // Побайтная сохранность видимого вывода: сведение к одному месту не должно
+  // ни на байт сдвинуть текст, который человек видит.
+  it('FEST_THEME — та же строка в ёлочках, что была в текстах', () => {
+    expect(FEST_THEME).toBe('«Мы Вятские — люди хватские!»')
+  })
+
+  it('описание /years — побайтно прежнее', () => {
+    expect(yearsIndexDescription()).toBe(
+      'Летопись Ярмарки Казанской: ежегодные темы карнавального шествия с фотографиями и подробностями — от «Города мастеров» 2012 года до «Мы Вятские — люди хватские!» 2026 года.',
+    )
+  })
+
+  it.each(THEME_SOURCES.filter((file) => !THEME_ALLOWED.has(file)))(
+    'в %s нет копии темы года',
+    (file) => {
+      const text = readFileSync(resolve(WEB_ROOT, file), 'utf8')
+      const isComment = (line: string): boolean => /^\s*(\/\/|\/\*|\*|\{\/\*)/.test(line)
+      const unexpected = text
+        .split(/\r?\n/)
+        .filter((line) => !isComment(line))
+        .filter((line) => line.includes(bareTheme))
+      expect(unexpected).toEqual([])
+    },
+  )
 })
 
 describe('сессионная cookie админки: префикс __Host- (#285)', () => {  it('префикс начинается с __Host-', () => {

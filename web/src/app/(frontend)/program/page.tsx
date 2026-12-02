@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 
 import { festivalJsonLd, jsonLdScript, programFaq, programFaqJsonLd } from '../../../lib/seo'
 import { findPublishedEvents } from '../../../lib/published'
-import { FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_NOTE, FEST_DATE_SHORT, FEST_DATE_YEAR } from '../../../lib/site'
+import { FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_NOTE, FEST_DATE_SHORT, FEST_DATE_YEAR, FEST_THEME } from '../../../lib/site'
 import { Hero, Figure } from '../_components/Hero'
 import { CancelPlate } from '../_components/CancelNotice'
 import { ProgramLive, type ProgramEvent } from '../_components/ProgramLive'
@@ -72,7 +72,11 @@ export default async function ProgramPage() {
                 <strong>Утро</strong> — открытие, «Город мастеров» и «Этногород» начинают работу, торговые ряды.
               </li>
               <li>
-                <strong>День</strong> — карнавальное шествие по теме года «Мы Вятские — люди хватские!» через центр
+                {/* Тема — из `lib/site.ts` (`FEST_THEME`): раньше она была написана
+                    здесь литералом, и тема года жила в трёх местах (см. разбор
+                    #920). ВЫВОД ПОБАЙТНО прежний: `FEST_THEME` — это та же строка
+                    в кавычках-ёлочках. */}
+                <strong>День</strong> — карнавальное шествие по теме года {FEST_THEME} через центр
                 города к стадиону, представления на стадионе.
               </li>
               <li>

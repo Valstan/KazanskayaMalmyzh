@@ -44,6 +44,14 @@ const paragraph = (children: LexNode[]): LexNode => ({
 // Ссылка на плеер ВК: узел `link` — RichText рендерит его iframe-плеером,
 // если URL распознаётся как видео ВКонтакте. Видео не перекладываем (без
 // тяжёлых файлов у нас — решение владельца 05.08 для вМалмыже, у нас так же).
+//
+// ⚠️ Заголовок приводим к строке ЗДЕСЬ, а не полагаемся на тип: `title?.trim()`
+// на не-строке бросает TypeError (у числа нет `trim`), и падение пришлось бы
+// уже при сборке документа поста — то есть после того, как картинки уже
+// переложены в медиатеку. Тип здесь — проверка, а не обещание: значение
+// приходит из тела запроса (см. `normalizeVideos`).
+const videoTitle = (title: unknown): string => (typeof title === 'string' ? title.trim() : '')
+
 const videoParagraph = (url: string, title?: string): LexNode =>
   paragraph([
     textNode('🎬 Видео: '),
@@ -54,7 +62,7 @@ const videoParagraph = (url: string, title?: string): LexNode =>
       indent: 0,
       version: 3,
       fields: { url, newTab: true, linkType: 'custom' },
-      children: [textNode(title?.trim() || 'смотреть во ВКонтакте')],
+      children: [textNode(videoTitle(title) || 'смотреть во ВКонтакте')],
     },
   ])
 
@@ -129,7 +137,23 @@ export const normalizeVideos = (raw: unknown, warnings: string[]): { url: string
       warnings.push(`video ${index}: invalid url`)
       continue
     }
-    videos.push({ url, title: typeof item === 'object' ? item?.title : undefined })
+    // ⚠️ Заголовок — только строка (промт КАРМАНА #920, замер 03.12).
+    //
+    // Значение приходит из тела запроса, то есть его задаёт конвейер, а тип
+    // `IncomingVideo` его не проверяет. Раньше не-строка клалась как есть, и
+    // падение случалось позже и в другом месте: `buildContent` → `videoParagraph`
+    // → `title?.trim()` → `TypeError: title?.trim is not a function` (замерено:
+    // `normalizeVideos([{url, title: 123}])` → `[{url, title: 123}]`, затем
+    // `buildContent` падает). Отсюда — 500 конвейеру вместо принятого поста.
+    //
+    // Теперь не-строка — это «заголовка нет»: само видео остаётся (адрес
+    // проверен), а в warnings уходит строка, по образцу «video N: invalid url».
+    const rawTitle = typeof item === 'object' ? (item as { title?: unknown }).title : undefined
+    if (rawTitle !== undefined && typeof rawTitle !== 'string') {
+      warnings.push(`video ${index}: invalid title`)
+    }
+    const title = typeof rawTitle === 'string' ? rawTitle : undefined
+    videos.push({ url, title })
   }
   return videos
 }
