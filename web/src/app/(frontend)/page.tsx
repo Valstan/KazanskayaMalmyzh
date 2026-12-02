@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 
 import { festivalJsonLd } from '../../lib/seo'
-import { FEST_DATE_YEAR } from '../../lib/site'
+import { FEST_DATE_YEAR, NEXT_FEST_YEAR } from '../../lib/site'
 import { HomeHero } from './_components/Hero'
 import { NotifyForm } from './_components/NotifyForm'
 
@@ -70,10 +70,10 @@ export default function HomePage() {
       <HomeHero image="oa-02">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img className="hero__logo" src="/decor/logo.png" alt="Логотип Ярмарки Казанской" width={104} height={128} />
-        <p className="kicker">Малмыж · вспоминаем ярмарку · ждём 2027 год</p>
+        <p className="kicker">Малмыж · вспоминаем ярмарку · ждём {NEXT_FEST_YEAR} год</p>
         <h1>Ярмарка живёт в памяти. И ждёт нового лета.</h1>
         <p className="hero__meta hero__meta--future">
-          В {FEST_DATE_YEAR} году праздник не состоялся и перенесён не будет. Дата ярмарки 2027 года пока не объявлена.
+          В {FEST_DATE_YEAR} году праздник не состоялся и перенесён не будет. Дата ярмарки {NEXT_FEST_YEAR} года пока не объявлена.
         </p>
         <p className="hero__theme">
           А пока — листаем фотолетопись, вспоминаем голоса, костюмы и ремёсла и планируем поездку в Малмыж без спешки.
@@ -137,7 +137,7 @@ export default function HomePage() {
           <p className="eyebrow">Приехать не на час, а на два-три дня</p>
           <h2>Ярмарка — повод. Малмыжский район — само путешествие.</h2>
           <p className="lead">
-            Когда появится дата 2027 года, не стоит планировать только день праздника. Дайте себе время пройти по старому центру, зайти в музей, увидеть реку и выехать за город — без гонки по точкам.
+            Когда появится дата {NEXT_FEST_YEAR} года, не стоит планировать только день праздника. Дайте себе время пройти по старому центру, зайти в музей, увидеть реку и выехать за город — без гонки по точкам.
           </p>
           <div className="district-grid">
             {districtPlaces.map((place) => (
@@ -172,7 +172,7 @@ export default function HomePage() {
 
       <section className="photoband photoband--future" style={{ backgroundImage: 'url(/decor/kurya-backwater.jpg)' }}>
         <div className="photoband__inner">
-          <p className="kicker">Лето 2027 — в планы</p>
+          <p className="kicker">Лето {NEXT_FEST_YEAR} — в планы</p>
           <h2>Приезжайте за праздником. Оставайтесь ради Малмыжа.</h2>
           <p>
             Новая дата ещё не объявлена. Когда она появится, мы обновим сайт. А пока можно выбрать любимые годы и набросать маршрут будущей поездки.

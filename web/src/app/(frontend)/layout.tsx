@@ -3,7 +3,7 @@ import Link from 'next/link'
 import React from 'react'
 import { Yeseva_One, Nunito_Sans, PT_Sans } from 'next/font/google'
 
-import { SITE_URL, SITE_NAME, FEST_DATE_HUMAN, FEST_DATE_HUMAN_PREP, FEST_DATE_SHORT, FEST_DATE_WEEKDAY, FEST_CANCELLED } from '../../lib/site'
+import { SITE_URL, SITE_NAME, FEST_DATE_HUMAN, FEST_DATE_HUMAN_PREP, FEST_DATE_SHORT, FEST_DATE_WEEKDAY, FEST_CANCELLED, NEXT_FEST_YEAR } from '../../lib/site'
 import { CancelBanner } from './_components/CancelNotice'
 import { Metrika } from './_components/Metrika'
 import { MetrikaInformer } from './_components/MetrikaInformer'
@@ -21,9 +21,9 @@ const body = PT_Sans({ subsets: ['cyrillic', 'latin'], weight: ['400', '700'], v
 // поисковиков — первое место, где человек проверяет «а состоится ли».
 // Дата — из `lib/site.ts` (FEST_DATE_ISO — единственный источник), а не литералом:
 // копии даты в текстах разъезжались при возврате праздника (разбор #538).
-const TITLE = FEST_CANCELLED ? `${SITE_NAME} — вспоминаем ярмарку и ждём 2027 год` : `${SITE_NAME} — ${FEST_DATE_SHORT}`
+const TITLE = FEST_CANCELLED ? `${SITE_NAME} — вспоминаем ярмарку и ждём ${NEXT_FEST_YEAR} год` : `${SITE_NAME} — ${FEST_DATE_SHORT}`
 const DESCRIPTION = FEST_CANCELLED
-  ? 'История и фотолетопись Ярмарки Казанской, атмосфера Малмыжа и идеи для поездки на два-три дня. Ждём новостей о празднике 2027 года.'
+  ? `История и фотолетопись Ярмарки Казанской, атмосфера Малмыжа и идеи для поездки на два-три дня. Ждём новостей о празднике ${NEXT_FEST_YEAR} года.`
   : `Ярмарка Казанская — главный праздник Малмыжского района: карнавальное шествие, Город мастеров, Этногород, торговые ряды. ${FEST_DATE_WEEKDAY.cap} ${FEST_DATE_SHORT}, Малмыж.`
 
 export const metadata: Metadata = {
@@ -36,7 +36,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: TITLE,
     description: FEST_CANCELLED
-      ? 'Вспоминаем прошлые ярмарки, открываем Малмыжский район и ждём 2027 год.'
+      ? `Вспоминаем прошлые ярмарки, открываем Малмыжский район и ждём ${NEXT_FEST_YEAR} год.`
       : `Карнавальное шествие, Город мастеров, Этногород, торговые ряды и фейерверк. Малмыж, ${FEST_DATE_SHORT}.`,
     url: SITE_URL,
     locale: 'ru_RU',
@@ -78,7 +78,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               {FEST_CANCELLED ? (
                 <>
                   г. Малмыж, Кировская область. Ярмарка {FEST_DATE_HUMAN_PREP} не состоялась;
-                  ждём новостей о 2027 годе.
+                  ждём новостей о {NEXT_FEST_YEAR} годе.
                 </>
               ) : (
                 <>

@@ -3,6 +3,8 @@
 import Link from 'next/link'
 import React, { useState } from 'react'
 
+import { NEXT_FEST_YEAR } from '../../../lib/site'
+
 // Форма «позовите меня на дату 2027» (вскрытие 08.10): единственный механизм
 // захвата на сайте. Сервер (POST /api/notify/subscribe) валидирует, троттлит
 // и шлёт double opt-in; здесь только сбор адреса и честные статусы.
@@ -52,7 +54,7 @@ export function NotifyForm() {
   return (
     <form className="notify-form" onSubmit={submit}>
       <label className="notify-form__label" htmlFor="notify-email">
-        Позвать меня на дату 2027 года
+        Позвать меня на дату {NEXT_FEST_YEAR} года
       </label>
       <div className="notify-form__row">
         <input

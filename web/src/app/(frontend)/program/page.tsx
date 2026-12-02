@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 
 import { festivalJsonLd, programFaq, programFaqJsonLd } from '../../../lib/seo'
-import { findPublished } from '../../../lib/published'
+import { findPublishedEvents } from '../../../lib/published'
 import { FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_NOTE, FEST_DATE_SHORT, FEST_DATE_YEAR } from '../../../lib/site'
 import { Hero, Figure } from '../_components/Hero'
 import { CancelPlate } from '../_components/CancelNotice'
@@ -26,11 +26,7 @@ export default async function ProgramPage() {
   // Афиша — тем же путём, что и остальные публичные страницы: published
   // отбирает один хелпер (`lib/published.ts`), отказ по базе виден в журнале,
   // а страница отдаёт заглушку (пустая БД в CI).
-  const events: ProgramEvent[] = await findPublished<'events'>({
-    collection: 'events',
-    sort: 'startDate',
-    limit: 100,
-  })
+  const events: ProgramEvent[] = await findPublishedEvents()
 
   // JSON-LD #051: Festival c subEvent из опубликованной афиши + FAQ (ответы
   // дублируют видимый контент страницы).

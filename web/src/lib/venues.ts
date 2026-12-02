@@ -2,6 +2,8 @@
 // пиктограммы по названию площадки (спека редизайна design/inbox/19июля2026,
 // §3 «Пиктограммы площадок» — восемь знаков).
 
+import { formatTimeRange, parseDateMs } from './datetime'
+
 export type VenueItem = {
   title: string
   /** Начало, ms since epoch */
@@ -80,19 +82,13 @@ export type VenueEvent = {
 
 export type VenueGroup = { name: string; icon: VenueIconKey | null; items: (VenueItem & { time: string })[] }
 
-const fmtTime = new Intl.DateTimeFormat('ru-RU', {
-  hour: '2-digit',
-  minute: '2-digit',
-  timeZone: 'Europe/Moscow',
-})
-
 /**
  * Имя площадки события.
  *
  * Площадка — это поле `venue` («Площадка / сцена … Группирует программу по
- * площадкам» — так поле описано в админке). `location` («Место проведения») —
- * про другое: это адрес или ориентир («где именно»), и он в название площадки
- * не годится: по адресу не подобрать пиктограмму, а решение владельца «адреса не
+ * площадкам» — так поле описано в админке). `location` («Место проведения») — про
+ * другое: это адрес или ориентир («где именно»), и он в название площадки не
+ * годится: по адресу не подобрать пиктограмму, а решение владельца «адреса не
  * указываем сознательно» (PENDING, карта праздника) их на публичной странице и
  * не показывает.
  *
@@ -108,6 +104,19 @@ export const venueNameOf = (event: { venue?: string | null; location?: string | 
   (event.venue ?? '').trim() || (event.location ?? '').trim()
 
 /**
+ * Строка «где» для показа в тексте: площадка и, если она есть, место проведения.
+ *
+ * ⚠️ Это ПРАВИЛО ПОКАЗА, а не ключ группировки. На карте площадка — заголовок
+ * группы (`venueNameOf`, без адреса), а в программе видно и площадку, и место
+ * проведения. Правила разные по смыслу, но раньше каждое жило в своём файле
+ * (здесь — группировка, в компоненте программы — строка «где»), и правка одного
+ * не трогала второе. Теперь оба правила рядом, в одном модуле, и оба покрыты
+ * тестом.
+ */
+export const venueLabelOf = (event: { venue?: string | null; location?: string | null }): string =>
+  [...new Set([event.venue, event.location].filter(Boolean))].join(' · ')
+
+/**
  * Площадки собираются из официальной афиши (опубликованные Events): группируем
  * по площадке, порядок групп — по времени первого события, события внутри
  * площадки — по compareVenueItems (равное начало: точечное перед длящимся).
@@ -117,14 +126,32 @@ export function groupByVenue(events: VenueEvent[]): VenueGroup[] {
   for (const e of events) {
     const name = venueNameOf(e)
     if (!name) continue
-    const start = new Date(e.startDate)
-    if (Number.isNaN(start.getTime())) continue
-    const endDate = e.endDate ? new Date(e.endDate) : null
-    const end = endDate && !Number.isNaN(endDate.getTime()) ? endDate.getTime() : null
-    const time = end !== null ? `${fmtTime.format(start)}–${fmtTime.format(end)}` : fmtTime.format(start)
+    const start = parseDateMs(e.startDate)
+    if (start === null) continue
+    const end = parseDateMs(e.endDate)
+    const time = formatTimeRange(start, end)
     if (!groups.has(name)) groups.set(name, { name, icon: venueIconFor(name), items: [] })
-    groups.get(name)!.items.push({ time, title: e.title, start: start.getTime(), end })
+    groups.get(name)!.items.push({ time, title: e.title, start, end })
   }
   for (const g of groups.values()) g.items.sort(compareVenueItems)
-  return [...groups.values()]
+
+  // ⚠️ ПОРЯДОК ГРУПП (разбор #549). Докстринг обещает «порядок групп — по
+  // времени первого события», а код отдавал порядок ПЕРВОГО ПОЯВЛЕНИЯ
+  // площадки во входном массиве: то есть правило жило в комментарии, а не в
+  // коде. Для /map это совпадало (страница читает афишу с `sort: 'startDate'`),
+  // но смена сортировки — и площадки поехали бы в произвольном порядке. Это
+  // та же болезнь, что была внутри площадки (порядок зависел от ответа БД —
+  // см. `compareVenueItems`).
+  //
+  // Сортируем по времени ПЕРВОГО события площадки (items отсортированы, значит
+  // items[0] — самое раннее), при равенстве — по названию площадки, чтобы
+  // порядок был устойчив между рендерами.
+  const list = [...groups.values()]
+  list.sort((a, b) => {
+    const aStart = a.items[0]?.start ?? 0
+    const bStart = b.items[0]?.start ?? 0
+    if (aStart !== bStart) return aStart - bStart
+    return a.name.localeCompare(b.name, 'ru')
+  })
+  return list
 }

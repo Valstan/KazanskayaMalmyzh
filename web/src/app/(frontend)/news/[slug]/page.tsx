@@ -4,7 +4,8 @@ import { notFound } from 'next/navigation'
 
 import { Hero } from '../../_components/Hero'
 import { RichText } from '../../../../lib/RichText'
-import { findPostBySlug, fmtDate, mediaMapOf, RUBRIC_LABEL } from '../../../../lib/posts'
+import { findPostBySlug, mediaMapOf, RUBRIC_LABEL } from '../../../../lib/posts'
+import { formatMoscowDate } from '../../../../lib/datetime'
 import type { Media } from '../../../../payload-types'
 
 export const dynamic = 'force-dynamic'
@@ -41,7 +42,7 @@ export default async function PostPage({ params }: Args) {
     <main className="page page--inner page--news page--post">
       <Hero image="malmyzh-lavka" kicker="Новости" title={post.title} decor="chronicle">
         <p className="post__meta">
-          {date ? <time dateTime={date}>{fmtDate.format(new Date(date))}</time> : null}
+          {date ? <time dateTime={date}>{formatMoscowDate(new Date(date))}</time> : null}
           {post.rubric && RUBRIC_LABEL[post.rubric] ? <span className="post-card__rubric">{RUBRIC_LABEL[post.rubric]}</span> : null}
         </p>
       </Hero>

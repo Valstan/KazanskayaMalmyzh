@@ -118,6 +118,18 @@ export const findPublished = async <TSlug extends DraftedCollection>(
 }
 
 /**
+ * Опубликованная афиша — для /program и /map.
+ *
+ * ⚠️ БЫЛО: запрос (`collection: 'events'`, `sort: 'startDate'`, `limit: 100`) был
+ * написан в обеих страницах своей строкой. Правка одной (другой предел, другая
+ * сортировка) оставляла вторую старой — и карта показывала не всю афишу, а
+ * программа — всю. Теперь чтение афиши — одно место, а сторож
+ * (`published.test.ts`) не даёт страницам вернуться к своему запросу.
+ */
+export const findPublishedEvents = async (): Promise<DataFromCollectionSlug<'events'>[]> =>
+  findPublished<'events'>({ collection: 'events', sort: 'startDate', limit: 100 })
+
+/**
  * Глобал публичной страницы — тем же путём, что и коллекция: отказ виден,
  * страница живёт дальше.
  *

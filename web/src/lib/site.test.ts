@@ -15,6 +15,7 @@ import {
   FEST_DATE_SHORT_YEAR,
   FEST_DATE_WEEKDAY,
   FEST_DATE_YEAR,
+  NEXT_FEST_YEAR,
   SESSION_COOKIE_PREFIX,
   SITE_URL,
 } from './site'
@@ -89,6 +90,9 @@ const DATE_SOURCES = [
   'src/app/(frontend)/_components/CancelNotice.tsx',
   'src/app/llms.txt/route.ts',
   'src/lib/seo.ts',
+  // Сам файл с константами тоже под сторожем: сюда легко вписать дату «на
+  // всякий случай», и она уедет в тексты без всякой выдачи.
+  'src/lib/site.ts',
 ]
 
 /** Разрешённые копии даты — с объяснением, почему они живут своим текстом. */
@@ -97,6 +101,12 @@ const ALLOWED_DATE_LITERALS: Record<string, string[]> = {
     // Описание КАРТИНКИ афиши: файл /decor/afisha-2026.jpg, и дата напечатана на
     // самом плакате. Меняется вместе с картинкой, а не с датой праздника.
     'Официальная афиша Ярмарки Казанской — 25 июля 2026',
+  ],
+  'src/lib/site.ts': [
+    // Дата ОБЪЯВЛЕНИЯ об отмене — исторический факт («решение объявлено тогда-то»),
+    // а не копия даты праздника: меняется вместе с новым объявлением, а не с
+    // FEST_DATE_ISO. Поэтому она тут перечислена явно.
+    '24 июля 2026',
   ],
 }
 
@@ -129,9 +139,17 @@ describe('дата праздника выводится из одного ме�
   it.each(DATE_SOURCES)('в %s нет копии даты праздника', (file) => {
     const text = readFileSync(resolve(WEB_ROOT, file), 'utf8')
     const allowed = ALLOWED_DATE_LITERALS[file] ?? []
-    const unexpected = [...text.matchAll(DATE_IN_TEXT)]
-      .map((match) => match[0])
-      .filter((hit) => !allowed.some((entry) => entry.includes(hit)))
+    const isComment = (line: string): boolean => /^\s*(\/\/|\/\*|\*|\{\/\*)/.test(line)
+    // Построчно: дата в комментарии — это не текст сайта (как и год ниже).
+    // Раньше проверка шла по всему файлу, и файл с константами (`lib/site.ts`)
+    // нельзя было взять под сторож: его докстринг цитирует форматы даты.
+    const unexpected = text
+      .split(/\r?\n/)
+      .filter((line) => !isComment(line))
+      .filter((line) => {
+        const hits = [...line.matchAll(DATE_IN_TEXT)].map((match) => match[0])
+        return hits.some((hit) => !allowed.some((entry) => entry.includes(hit)))
+      })
     expect(unexpected).toEqual([])
   })
 
@@ -141,6 +159,7 @@ describe('дата праздника выводится из одного ме�
   // ISO-даты внутри кода не смотрим — это не текст сайта.
   it.each(DATE_SOURCES)('в %s нет копии года праздника', (file) => {
     const text = readFileSync(resolve(WEB_ROOT, file), 'utf8')
+    const allowed = ALLOWED_DATE_LITERALS[file] ?? []
     const festYear = FEST_DATE_ISO.slice(0, 4)
     const yearPattern = new RegExp(`(?<![\\p{L}\\d])${festYear}(?![\\p{L}\\d-])`, 'u')
     const isComment = (line: string): boolean => /^\s*(\/\/|\/\*|\*|\{\/\*)/.test(line)
@@ -149,6 +168,49 @@ describe('дата праздника выводится из одного ме�
       .filter((line) => !isComment(line))
       .filter((line) => yearPattern.test(line))
       .filter((line) => !ALLOWED_YEAR_HINTS.some((hint) => line.toLowerCase().includes(hint)))
+      // Разрешённая копия даты — с её годом: год в той же строке относится к
+      // этой дате, а не к дате праздника.
+      .filter((line) => !allowed.some((entry) => line.includes(entry)))
+    expect(unexpected).toEqual([])
+  })
+})
+
+// ── Год следующего праздника: одна константа, а не восемнадцать копий ─────────
+//
+// ⚠️ ЧТО БЫЛО: год «2027» был написан литералом в восемнадцати местах —
+// тексты главной и шапки, страница о приватности, форма подписки, письмо и его
+// тема, страница подтверждения, описание коллекции в админке, объявление об
+// отмене. Места разъезжаются: чтобы поменять год, надо найти ВСЕ, а забытое
+// место печатает старый год — и на сайте живут два разных года.
+//
+// Теперь год — следствие даты праздника (`NEXT_FEST_YEAR` в `lib/site.ts`).
+// Сторож ниже не даёт литералу вернуться.
+
+/** Файлы, где год следующего праздника обязан выводиться из `lib/site.ts`. */
+const NEXT_YEAR_SOURCES = [
+  'src/app/(frontend)/layout.tsx',
+  'src/app/(frontend)/page.tsx',
+  'src/app/(frontend)/privacy/page.tsx',
+  'src/app/(frontend)/_components/NotifyForm.tsx',
+  'src/app/api/notify/confirm/route.ts',
+  'src/app/llms.txt/route.ts',
+  'src/collections/Subscribers.ts',
+  'src/lib/notify.ts',
+  'src/lib/site.ts',
+]
+
+describe('год следующего праздника выводится из одного места', () => {
+  it('год следующего праздника — следующий после текущего', () => {
+    expect(NEXT_FEST_YEAR).toBe(String(Number(FEST_DATE_YEAR) + 1))
+  })
+
+  it.each(NEXT_YEAR_SOURCES)('в %s нет копии года следующего праздника', (file) => {
+    const text = readFileSync(resolve(WEB_ROOT, file), 'utf8')
+    const isComment = (line: string): boolean => /^\s*(\/\/|\/\*|\*|\{\/\*)/.test(line)
+    const unexpected = text
+      .split(/\r?\n/)
+      .filter((line) => !isComment(line))
+      .filter((line) => line.includes(NEXT_FEST_YEAR))
     expect(unexpected).toEqual([])
   })
 })
