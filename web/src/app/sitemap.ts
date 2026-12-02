@@ -2,6 +2,7 @@ import type { MetadataRoute } from 'next'
 import { getPayload, type Payload } from 'payload'
 
 import config from '@payload-config'
+import { publishedWhere } from '../lib/publishedWhere'
 import { entryForPath, type SitemapDates } from '../lib/sitemap'
 import { SITE_URL } from '../lib/site'
 import { yearsWithPage } from '../lib/years'
@@ -22,7 +23,10 @@ const maxUpdatedAt = async (
   try {
     const res = await payload.find({
       collection,
-      where: { _status: { equals: 'published' } },
+      // Правило published — из общего места (`lib/publishedWhere.ts`), а не
+      // вторым текстом здесь: sitemap и страницы должны считать «опубликованное»
+      // одинаково (разбор #832).
+      where: publishedWhere(),
       sort: '-updatedAt',
       limit: 1,
       depth: 0,

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 
 import type { FestivalSubEvent } from './seo'
-
 // Каждый тест берёт модуль заново: festivalJsonLd читает FEST_CANCELLED на уровне
 // модуля, поэтому подменять флаг можно только до импорта. Дата праздника
 // подменяется там же — из неё считается конец праздника.
@@ -202,5 +201,48 @@ describe('programFaqJsonLd', () => {
     expect(participation).toBeDefined()
     expect(programFaqAnswerText(participation!)).toContain('(83347) 2‑22‑28')
     expect(programFaqAnswerText(participation!)).not.toMatch(/tel:/)
+  })
+})
+
+// ── JSON-LD: разрыв тега <script> (разбор #832) ───────────────────────────────
+//
+// ⚠️ ГДЕ БЫЛА ДЫРА. Разметка вставляется через `dangerouslySetInnerHTML`, а
+// содержимое `<script>` — это текст до первого `</script>`. `JSON.stringify`
+// экранирует кавычки, но НЕ экранирует `<`: название события с `</script>`
+// закрывало тег прямо в разметке, а дальше шёл исполняемый HTML.
+//
+// Название события вводит редактор в админке (Payload) — то есть это данные,
+// которые может ввести человек с правами редактора, а не только админ.
+// На сайте нет `script-src` в CSP (директива снята осознанно, см.
+// `next.config.js`), так что защиты сверху нет.
+//
+// Проверка здесь — на ЗНАЧЕНИЕ: JSON-парсер разбирает `\u003c` обратно в '<',
+// поэтому смысл разметки не меняется, меняется только безопасная запись.
+
+describe('jsonLdScript', () => {
+  it('не даёт разорвать тег script названием события', async () => {
+    const { jsonLdScript } = await loadSeo(true)
+    const hostile = 'Обычное </script><script>alert(1)</script>'
+    const html = jsonLdScript({ '@type': 'Festival', subEvent: [{ name: hostile }] })
+
+    expect(html).not.toContain('</script>')
+    expect(html).toContain('\\u003c/script>')
+  })
+
+  it('значение полей не меняется', async () => {
+    const { jsonLdScript } = await loadSeo(true)
+    const hostile = 'Обычное </script><script>alert(1)</script>'
+    const parsed = JSON.parse(jsonLdScript({ '@type': 'Festival', subEvent: [{ name: hostile }] }))
+
+    expect(parsed.subEvent[0].name).toBe(hostile)
+    expect(parsed['@type']).toBe('Festival')
+  })
+
+  it('обычная разметка остаётся разметкой', async () => {
+    const { jsonLdScript } = await loadSeo(true)
+    const html = jsonLdScript({ '@type': 'Festival', name: 'Обычное название' })
+
+    expect(JSON.parse(html).name).toBe('Обычное название')
+    expect(html).toBe('{"@type":"Festival","name":"Обычное название"}')
   })
 })

@@ -440,3 +440,61 @@ describe('освобождение соединения в ветках отка
     expect(connections()).toBeLessThanOrEqual(5)
   })
 })
+
+// ── Отказ по размеру тоже освобождает соединение (разбор #832) ───────────────
+//
+// ⚠️ ГДЕ БЫЛА ДЫРА. Ветки отказа «не-ok» и «не-картинка» починили в #538: тело
+// дочитывается и выбрасывается, сокет возвращается в пул. А отказ ПО РАЗМЕРУ
+// шёл мимо: `readBodyWithLimit` бросал исключение, НЕ дочитав тело. В первом
+// случае (объявленный content-length больше потолка) тело не читалось вовсе, во
+// втором (фактический размер больше потолка) — читалось наполовину и бросалось.
+//
+// Тот же класс, что и в #538: HTTP не отдаёт соединение обратно в пул
+// keep-alive, пока тело не прочитано. То есть каждый отказ по размеру оставлял
+// сокет занятым.
+//
+// Замерено 02.12 (локальный сервер, 20 запросов, тело 200 КБ, потолок 1 КБ):
+//   • было — 20 соединений и 20 висящих сокетов;
+//   • стало — 2 соединения, пул работает.
+
+describe('отказ по размеру освобождает соединение', () => {
+  it('объявленный размер больше потолка — сокет не висит занятым', async () => {
+    const { port, connections } = await countingServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'image/png', 'content-length': '200000' })
+      res.end('x'.repeat(200_000))
+    })
+
+    for (let i = 0; i < 20; i++) {
+      const result = await downloadImage('http://public.test/x.png', {
+        lookupImpl: PUBLIC_LOOKUP,
+        fetchImpl: fetchToPort(port),
+        maxBytes: 1000,
+      })
+      // Текст отказа прежний — чинится только освобождение ресурса.
+      expect(result).toEqual({ ok: false, error: 'too large: 200000 bytes' })
+    }
+
+    // Было 20 соединений (тело не прочитано — сокет занят). Теперь — пул.
+    expect(connections()).toBeLessThanOrEqual(3)
+  })
+
+  it('фактический размер больше потолка — сокет тоже не висит', async () => {
+    // Без content-length: сервер не объявил размер, потолок превышен в середине.
+    const { port, connections } = await countingServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'image/png' })
+      res.write('x'.repeat(200_000))
+      res.end()
+    })
+
+    for (let i = 0; i < 20; i++) {
+      const result = await downloadImage('http://public.test/x.png', {
+        lookupImpl: PUBLIC_LOOKUP,
+        fetchImpl: fetchToPort(port),
+        maxBytes: 1000,
+      })
+      expect(result).toEqual({ ok: false, error: 'too large: more than 1000 bytes' })
+    }
+
+    expect(connections()).toBeLessThanOrEqual(3)
+  })
+})

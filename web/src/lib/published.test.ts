@@ -101,6 +101,21 @@ describe('чтение опубликованного', () => {
       and: [PUBLISHED_WHERE, { slug: { equals: 'a' } }],
     })
   })
+
+  // Правило отдаётся СВЕЖИМ объектом: Payload правит `where` на месте
+  // (`sanitizeWhereQuery` переименовывает и удаляет ключи), и общий константный
+  // объект, отданный наружу, — это риск того, что правка одного запроса
+  // испортит правило для следующих.
+  it('каждый вызов отдаёт свежий объект — общий не портится', () => {
+    const first = publishedWhere()
+    const second = publishedWhere()
+    expect(first).not.toBe(second)
+    expect(first).toEqual(second)
+
+    // Правка «наружу» (как это делает Payload) не задевает следующий вызов.
+    ;(first as { _status?: unknown })._status = { equals: 'draft' }
+    expect(publishedWhere()).toEqual(PUBLISHED_WHERE)
+  })
 })
 
 // ── Сторож: афиша читается одним хелпером ───────────────────────────────────
@@ -138,6 +153,32 @@ describe('афиша читается одним хелпером', () => {
     const offenders = sourceFiles(SRC_ROOT)
       .filter((file) => file !== allowed)
       .filter((file) => readFileSync(file, 'utf8').split(/\r?\n/).some(isEventsQuery))
+      .map((file) => relative(SRC_ROOT, file))
+    expect(offenders).toEqual([])
+  })
+})
+
+// ── Правило published — один текст на весь проект (разбор #832) ───────────────
+//
+// ⚠️ ГДЕ БЫЛО ТРИ КОПИИ. Условие «опубликован = `_status = published`» было
+// написано трижды: в `lib/published.ts`, в правиле доступа
+// (`access/authenticatedOrPublished.ts`) и в `app/sitemap.ts`. Это ровно та
+// расхождённость, которую проект уже сводил дважды (#480, #507) — и здесь она
+// тем опаснее, что sitemap и страницы должны считать «опубликованное»
+// ОДИНАКОВО: разойдутся — lastmod в карте сайта будет указывать на материалы,
+// которых на странице нет.
+//
+// Теперь текст правила один (`lib/publishedWhere.ts`), а сторож не даёт ему
+// размножиться снова.
+
+describe('правило published написано в одном месте', () => {
+  const RULE = /_status:\s*\{\s*equals:\s*'published'\s*\}/
+
+  it('нигде, кроме общего модуля, условие не выписано руками', () => {
+    const allowed = resolve(SRC_ROOT, 'lib/publishedWhere.ts')
+    const offenders = sourceFiles(SRC_ROOT)
+      .filter((file) => file !== allowed)
+      .filter((file) => RULE.test(readFileSync(file, 'utf8')))
       .map((file) => relative(SRC_ROOT, file))
     expect(offenders).toEqual([])
   })
