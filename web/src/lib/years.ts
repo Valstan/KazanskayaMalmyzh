@@ -360,6 +360,25 @@ export function yearsWithPage(): number[] {
   return YEARS.filter((y) => y.paragraphs.length > 0).map((y) => y.year)
 }
 
+/**
+ * Описание страницы `/years` — для метаданных.
+ *
+ * ⚠️ Тема года жила в трёх местах (разбор #920): здесь, в тексте программы
+ * (`/program`) и в `lib/site.ts` (`FEST_THEME`). Конец описания берётся из
+ * данных летописи — то есть новая запись года тянет описание за собой, а
+ * копия темы в тексте не нужна.
+ *
+ * Начало описания («от «Города мастеров» 2012 года») остаётся текстом: это
+ * тема ПРОШЛОГО года в родительном падеже, а данные летописи хранят её в
+ * именительном («Город мастеров») — выводить её оттуда значило бы поменять
+ * видимый текст описания.
+ */
+export const yearsIndexDescription = (): string => {
+  const withPage = new Set(yearsWithPage())
+  const newest = YEARS.find((y) => withPage.has(y.year)) ?? YEARS[0]
+  return `Летопись Ярмарки Казанской: ежегодные темы карнавального шествия с фотографиями и подробностями — от «Города мастеров» 2012 года до «${newest.theme}» ${newest.year} года.`
+}
+
 export function getYearInfo(year: number): YearInfo | undefined {
   return YEARS.find((y) => y.year === year)
 }

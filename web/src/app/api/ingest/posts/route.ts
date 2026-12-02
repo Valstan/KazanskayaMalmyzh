@@ -162,25 +162,31 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
   }
 
-  const data = buildPostData({
-    title,
-    text,
-    vkPostId,
-    sourceUrl,
-    publish,
-    videos,
-    mediaIds,
-    rubric,
-    date,
-    publishedAt,
-  })
-
   // Запись поста. `writePost` закрывает гонку по ключу идемпотентности
   // (`source.vkPostId`): два одинаковых запроса конвейера, прошедшие проверку
   // «есть ли такой пост» одновременно, больше не роняют приём в 500 — второй
   // обновляет пост, созданный первым, как при обычной повторной доставке.
+  //
+  // ⚠️ Сборка тела поста — ВНУТРИ этой защиты (промт КАРМАНА #920). Файлы к
+  // этому моменту уже лежат в медиатеке, поэтому любой отказ после их создания
+  // обязан их убрать: иначе в медиатеке остаются сироты (файлы без поста), и
+  // при повторной доставке конвейера их становится больше. Раньше откат
+  // накрывал только отказ записи, а падение при сборке тела (например на
+  // не-строковом заголовке видео) уводило конвейеру в 500 и оставляло файлы.
   let outcome
   try {
+    const data = buildPostData({
+      title,
+      text,
+      vkPostId,
+      sourceUrl,
+      publish,
+      videos,
+      mediaIds,
+      rubric,
+      date,
+      publishedAt,
+    })
     outcome = await writePost(payload, { existing: existingPost, data, publish, rubric, mediaIds })
   } catch (error) {
     // Пост не записался — переложенные файлы остались бы в медиатеке без поста.

@@ -1,14 +1,17 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 
-import { YEARS, yearsWithPage } from '../../../lib/years'
+import { YEARS, yearsIndexDescription, yearsWithPage } from '../../../lib/years'
 import { Hero } from '../_components/Hero'
 
+// Описание страницы — из `lib/years.ts` (`yearsIndexDescription`): конец его
+// («до «тема» NNNN года») выводится из данных летописи, а сама тема года не
+// пишется тут руками (разбор #920). ВЫВОД ПОБАЙТНО прежний — это проверяет
+// тест в `lib/site.test.ts`.
 export const metadata: Metadata = {
   alternates: { canonical: '/years' },
   title: 'Как это было — темы ярмарки по годам',
-  description:
-    'Летопись Ярмарки Казанской: ежегодные темы карнавального шествия с фотографиями и подробностями — от «Города мастеров» 2012 года до «Мы Вятские — люди хватские!» 2026 года.',
+  description: yearsIndexDescription(),
 }
 
 export default function YearsPage() {

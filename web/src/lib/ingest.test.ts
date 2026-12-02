@@ -178,6 +178,45 @@ describe('видео', () => {
     expect(w[0]).toMatch(/invalid url/)
     expect(w.at(-1)).toMatch(/truncated/)
   })
+
+  // ⚠️ НЕ-СТРОКА В ЗАГОЛОВКЕ (промт КАРМАНА #920, замер 03.12). Заголовок
+  // приходит из тела запроса, то есть его задаёт конвейер, а тип его не
+  // проверял. Раньше значение клалось как есть, и падение случалось позже и
+  // в другом месте — при сборке документа поста:
+  //
+  //   normalizeVideos([{ url, title: 123 }]) → [{ url, title: 123 }]
+  //   buildContent('Текст', videos)        → TypeError: title?.trim is not a function
+  //
+  // То есть приёмник отвечал 500 вместо принятого поста. Теперь не-строка —
+  // это «заголовка нет»: видео остаётся (адрес проверен), а в warnings
+  // уходит строка по образцу «video N: invalid url».
+  it('не-строковый заголовок не роняет приём: видео остаётся, заголовок — нет', () => {
+    const w: string[] = []
+    const videos = normalizeVideos([{ url: 'https://vk.com/video-1_2', title: 123 } as never], w)
+    expect(videos).toHaveLength(1)
+    expect(videos[0]?.url).toBe('https://vk.com/video-1_2')
+    expect(videos[0]?.title).toBeUndefined()
+    expect(w[0]).toMatch(/invalid title/)
+  })
+
+  it('сборка документа поста на не-строковом заголовке не падает', () => {
+    const w: string[] = []
+    const videos = normalizeVideos([{ url: 'https://vk.com/video-1_2', title: 123 } as never], w)
+    expect(() => buildContent('Текст поста.', videos)).not.toThrow()
+    const content = buildContent('Текст поста.', videos)
+    const last = content.root.children.at(-1) as unknown as {
+      children: { type: string; children?: { text?: string }[] }[]
+    }
+    const link = last.children.find((c) => c.type === 'link')
+    expect(link?.children?.[0]?.text).toBe('смотреть во ВКонтакте')
+  })
+
+  it('строковый заголовок ведёт себя как прежде', () => {
+    const w: string[] = []
+    const videos = normalizeVideos([{ url: 'https://vk.com/video-1_2', title: 'Ролик' }], w)
+    expect(videos[0]?.title).toBe('Ролик')
+    expect(w).toEqual([])
+  })
 })
 
 describe('поиск принятого поста: читаем запись, а не её версии (G320)', () => {
