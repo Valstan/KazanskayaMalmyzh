@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 
-import { festivalJsonLd, programFaq, programFaqJsonLd } from '../../../lib/seo'
+import { festivalJsonLd, jsonLdScript, programFaq, programFaqJsonLd } from '../../../lib/seo'
 import { findPublishedEvents } from '../../../lib/published'
 import { FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_NOTE, FEST_DATE_SHORT, FEST_DATE_YEAR } from '../../../lib/site'
 import { Hero, Figure } from '../_components/Hero'
@@ -34,8 +34,8 @@ export default async function ProgramPage() {
 
   return (
     <main className="page page--inner page--program">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(programFaqJsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(programFaqJsonLd) }} />
 
       <Hero
         image="hero-fair"

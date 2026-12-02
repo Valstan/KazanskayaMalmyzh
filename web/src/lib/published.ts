@@ -21,32 +21,19 @@ import config from '../payload.config'
 
 import type { DataFromCollectionSlug, DataFromGlobalSlug, GlobalSlug, Where } from 'payload'
 
+import { PUBLISHED_WHERE, publishedWhere } from './publishedWhere'
+
 // Коллекции, у которых есть `_status` (то есть включены черновики). У остальных
 // (_status нет) published-отбор неприменим, и они сюда не попадают.
 export type DraftedCollection = 'events' | 'gallery' | 'pages' | 'posts'
 
-/** Правило «опубликован — значит `_status = published`». */
-export const PUBLISHED_WHERE: Where = { _status: { equals: 'published' } }
-
 /**
- * Отбор публичных страниц: правило published ПЛЮС свой отбор.
- *
- * ⚠️ Раньше было `where: where ?? PUBLISHED_WHERE` — то есть СВОЙ отбор
- * ЗАМЕЩАЛ правило published. Написанное в комментарии «для случая „published И
- * ещё что-то“» не совпадало с тем, что делал код: вызывающий, который отбор
- * приносил, должен был сам дописать `_status` руками. И дописывал — в
- * `lib/posts.ts` (`findPostBySlug`) правило published было написано ВТОРЫМ
- * текстом, в двух местах одного репозитория. Правило, написанное дважды,
- * разъезжается при первой же правке — а здесь это отбор публикации, то есть
- * граница «что видит посетитель».
- *
- * Теперь правило одно (`PUBLISHED_WHERE`), а свой отбор ДОБАВЛЯЕТСЯ к нему.
- * Поведение не меняется: у единственного вызывающего с отбором (`findPostBySlug`)
- * условие `_status` было и раньше — теперь оно берётся из правила, а не из
- * второго текста.
+ * Правило «опубликован — значит `_status = published`» — живёт в отдельном
+ * листе (`lib/publishedWhere.ts`), потому что оно нужно ещё и правилу доступа,
+ * и `sitemap.ts`, а этот модуль тянет `payload.config` (через него — круг
+ * импорта с правилами доступа).
  */
-export const publishedWhere = (where?: Where): Where =>
-  where ? { and: [PUBLISHED_WHERE, where] } : PUBLISHED_WHERE
+export { PUBLISHED_WHERE, publishedWhere }
 
 export type PublishedQuery<TSlug extends DraftedCollection> = {
   collection: TSlug

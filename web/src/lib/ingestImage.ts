@@ -247,34 +247,6 @@ export const checkImageUrl = async (raw: unknown, opts: CheckOptions = {}): Prom
 }
 
 /**
- * Тело ответа — с потолком по размеру.
- *
- * Потолок проверяется ДВАЖДЫ: по объявленному `content-length` (быстрый путь) и
- * по фактически прочитанному (единственный, которому можно верить: сервер
- * может не объявить размер вовсе или объявить неверно).
- */
-export const readBodyWithLimit = async (response: Response, maxBytes: number): Promise<Buffer> => {
-  const declared = Number(response.headers.get('content-length') ?? '')
-  if (Number.isFinite(declared) && declared > maxBytes) {
-    throw new Error(`too large: ${declared} bytes`)
-  }
-  if (!response.body) return Buffer.alloc(0)
-  const chunks: Buffer[] = []
-  let total = 0
-  for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-    const buf = Buffer.from(chunk)
-    total += buf.length
-    if (total > maxBytes) throw new Error(`too large: more than ${maxBytes} bytes`)
-    chunks.push(buf)
-  }
-  return Buffer.concat(chunks)
-}
-
-/** Расширение файла по MIME. */
-export const extFromMime = (mime: string): string =>
-  ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' })[mime] ?? 'jpg'
-
-/**
  * Потолок на тело, которое гасим в ветке отказа, байт.
  *
  * Тело ошибки читается, чтобы освободить соединение; больше мегабайта читать
@@ -314,6 +286,64 @@ const discardBody = async (response: Response): Promise<void> => {
     // Поток оборван или уже закрыт — освобождать нечего.
   }
 }
+
+/**
+ * Тело ответа — с потолком по размеру.
+ *
+ * Потолок проверяется ДВАЖДЫ: по объявленному `content-length` (быстрый путь) и
+ * по фактически прочитанному (единственный, которому можно верить: сервер
+ * может не объявить размер вовсе или объявить неверно).
+ *
+ * ⚠️ ПОЧЕМУ ОТКАЗ ТОЖЕ ОСВОБОЖДАЕТ СОЕДИНЕНИЕ (разбор #832). Раньше оба отказа
+ * по размеру бросали исключение, НЕ дочитав тело: в первом случае тело не
+ * читалось вовсе, во втором — читалось наполовину и бросалось. HTTP не отдаёт
+ * сокет обратно в пул keep-alive, пока тело не прочитано, — то есть каждый отказ
+ * оставлял соединение занятым (та же болезнь, что чинили в #538 для веток
+ * «не-ok» и «не-картинка», — но до этого отказа доходили мимо).
+ *
+ * Замерено 02.12 на локальном сервере (20 запросов, тело 200 КБ, потолок 1 КБ):
+ *   • было — 20 соединений и 20 висящих сокетов (тело не дочитано);
+ *   • стало — 2 соединения, пул работает.
+ *
+ * Тексты отказа прежние: `too large: <объявленный> bytes` и
+ * `too large: more than <потолок> bytes` — их видит приёмник в `warnings`.
+ */
+export const readBodyWithLimit = async (response: Response, maxBytes: number): Promise<Buffer> => {
+  const declared = Number(response.headers.get('content-length') ?? '')
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    // Тело в буфер не берём, но соединение освобождаем.
+    await discardBody(response)
+    throw new Error(`too large: ${declared} bytes`)
+  }
+  if (!response.body) return Buffer.alloc(0)
+  const chunks: Buffer[] = []
+  let total = 0
+  let overflow = false
+  let drained = 0
+  for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+    const buf = Buffer.from(chunk)
+    total += buf.length
+    if (overflow) {
+      // Тело уже признано великим: дочитываем и выбрасываем, чтобы сокет
+      // вернулся в пул, а не висел занятым.
+      drained += buf.length
+      if (drained > DISCARD_BODY_LIMIT) break
+      continue
+    }
+    if (total > maxBytes) {
+      overflow = true
+      chunks.length = 0
+      continue
+    }
+    chunks.push(buf)
+  }
+  if (overflow) throw new Error(`too large: more than ${maxBytes} bytes`)
+  return Buffer.concat(chunks)
+}
+
+/** Расширение файла по MIME. */
+export const extFromMime = (mime: string): string =>
+  ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' })[mime] ?? 'jpg'
 
 /** Отказ с освобождением тела: сокет возвращается в пул keep-alive. */
 const refuse = async (

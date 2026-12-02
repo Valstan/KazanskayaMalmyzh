@@ -1,10 +1,29 @@
 /* eslint-disable @next/next/no-img-element */
 import React from 'react'
 
+import { sanitizeUrl } from 'payload/shared'
+
 // Минимальный серверный рендер Lexical-richText → React (харвест вМалмыже).
 // Абзацы, h2/h3, жирный/курсив/подчёркивание/зачёркивание, ссылки, списки,
 // hr, переносы, картинки в тексте (узел `upload`, mediaMap — id → url) и видео
 // ВК (ссылка на vk.com/video… → iframe video_ext.php). Сложные узлы — пусто.
+//
+// ⚠️ ССЫЛКИ — ПО ПРАВИЛУ PAYLOAD (разбор #832). Наш рендерер — это вторая
+// реализация того, что Payload уже делает сам, и правила разошлись: Payload
+// пропускает в ссылку только безопасные схемы (`sanitizeUrl` из `payload/shared`
+// — тот же список, что в его собственном серверном рендерере ссылки:
+// http/https/mailto/tel и относительные адреса), а мы отдавали `fields.url` в
+// `href` как есть.
+//
+// Разошлись не только текстом, но и смыслом: ссылка, которую Payload отдаёт в
+// REST-выдаче и в админке, на публичной странице получала другую обработку.
+//
+// Источник значения — тоже из админки: поле `content` у постов правится
+// редактором (`adminOrEditor`), то есть это данные, которые может ввести
+// человек с правами редактора, а не только админ. Схему ссылки проверяет
+// Payload при сохранении (`validateUrl`), но `validateUrl` отсекает лишь часть
+// небезопасного (например, `data:` проходит), поэтому правило должно быть и
+// на выводе.
 
 const FORMAT_BOLD = 1
 const FORMAT_ITALIC = 2
@@ -13,6 +32,16 @@ const FORMAT_UNDERLINE = 8
 
 type LexNode = { type?: string; [k: string]: unknown }
 type LexRoot = { root?: { children?: LexNode[] } }
+
+/**
+ * Безопасный адрес ссылки — по правилу Payload (`payload/shared`).
+ *
+ * Небезопасная схема (`javascript:`, `data:` и прочие) заменяется на `#` —
+ * ровно как это делает серверный рендерер Payload.
+ */
+export function safeHref(url: string): string {
+  return sanitizeUrl(url)
+}
 
 export function vkEmbedUrl(url: string): string | null {
   if (/^https?:\/\/vk\.com\/video_ext\.php/i.test(url)) return url
@@ -38,7 +67,8 @@ function renderInline(children: unknown, keyPrefix: string): React.ReactNode[] {
     if (type === 'linebreak') return <br key={key} />
     if (type === 'link' || type === 'autolink') {
       const fields = (node.fields as { url?: string; newTab?: boolean } | undefined) ?? {}
-      const href = String(fields.url ?? '#')
+      // Адрес — по правилу Payload: в `href` идёт только безопасная схема.
+      const href = safeHref(String(fields.url ?? '#'))
       const embed = vkEmbedUrl(href)
       if (embed) {
         return (

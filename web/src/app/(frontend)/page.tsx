@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 
-import { festivalJsonLd } from '../../lib/seo'
+import { festivalJsonLd, jsonLdScript } from '../../lib/seo'
 import { FEST_DATE_YEAR, NEXT_FEST_YEAR } from '../../lib/site'
 import { HomeHero } from './_components/Hero'
 import { NotifyForm } from './_components/NotifyForm'
@@ -65,7 +65,7 @@ const districtPlaces = [
 export default function HomePage() {
   return (
     <main className="page page--home">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(eventJsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(eventJsonLd) }} />
 
       <HomeHero image="oa-02">
         {/* eslint-disable-next-line @next/next/no-img-element */}
