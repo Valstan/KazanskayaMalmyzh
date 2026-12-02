@@ -3,9 +3,10 @@ import type { CollectionConfig } from 'payload'
 import { adminOnly } from '../access/adminOnly'
 import { adminOrEditor } from '../access/adminOrEditor'
 import { emailFieldRule } from '../lib/notify'
+import { NEXT_FEST_YEAR } from '../lib/site'
 
 // Список «позвать на дату» (вскрытие 08.10): посетитель оставляет почту, чтобы
-// получить ОДНО письмо, когда объявят дату Ярмарки 2027 года.
+// получить ОДНО письмо, когда объявят дату Ярмарки (год — `NEXT_FEST_YEAR`).
 //
 // Модель доверия:
 //   • создать запись через API нельзя никому (`create: () => false`) — пишет
@@ -28,7 +29,7 @@ export const Subscribers: CollectionConfig<'subscribers'> = {
     defaultColumns: ['email', 'status', 'createdAt'],
     useAsTitle: 'email',
     description:
-      'Почты для одного письма о дате Ярмарки 2027 года. Рассылка — вручную; после неё список удаляется.',
+      `Почты для одного письма о дате Ярмарки ${NEXT_FEST_YEAR} года. Рассылка — вручную; после неё список удаляется.`,
   },
   access: {
     create: () => false,

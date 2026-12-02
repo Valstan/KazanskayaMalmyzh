@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Image from 'next/image'
 
-import { findGlobal, findPublished } from '../../../lib/published'
+import { findGlobal, findPublishedEvents } from '../../../lib/published'
 import { FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_NOTE, FEST_DATE_SHORT, FEST_DATE_YEAR } from '../../../lib/site'
 import { groupByVenue, type VenueGroup } from '../../../lib/venues'
 import { CancelPlate } from '../_components/CancelNotice'
@@ -42,7 +42,7 @@ export default async function MapPage() {
     map?.planImage && typeof map.planImage === 'object' && map.planImage.url ? map.planImage.url : null
 
   // Площадки — из опубликованной афиши, тем же хелпером, что и на /program.
-  const events = await findPublished<'events'>({ collection: 'events', sort: 'startDate', limit: 100 })
+  const events = await findPublishedEvents()
   const venues: VenueGroup[] = groupByVenue(events)
 
   return (

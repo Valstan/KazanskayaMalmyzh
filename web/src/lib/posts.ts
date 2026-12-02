@@ -93,5 +93,3 @@ export const mediaMapOf = (post: Post): Record<string, string | undefined> => {
   if (cover && typeof cover === 'object') map[String((cover as Media).id)] = (cover as Media).url ?? undefined
   return map
 }
-
-export const fmtDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Moscow' })

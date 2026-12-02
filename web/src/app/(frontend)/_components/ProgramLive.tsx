@@ -2,9 +2,13 @@
 
 import React, { useMemo } from 'react'
 
+import { formatMoscowTime, formatTimeRange, parseDateMs } from '../../../lib/datetime'
+
 import { useNow } from '../../../lib/useNow'
 
 import { FEST_CANCELLED } from '../../../lib/site'
+
+import { venueLabelOf } from '../../../lib/venues'
 
 // Live-режим программы дня X (M3-минимум, адаптация ScheduleList Сабантуя):
 // баннер «Сейчас идёт / Далее» + статусы live/next/past у событий. Статусы
@@ -49,17 +53,9 @@ function visualForEvent(event: ProgramEvent): EventVisual {
   return { src: '/decor/guides/program.webp', alt: 'Скоморох показывает программу праздника' }
 }
 
-const fmtTime = new Intl.DateTimeFormat('ru-RU', {
-  hour: '2-digit',
-  minute: '2-digit',
-  timeZone: 'Europe/Moscow',
-})
-
-function parse(d?: string | null): number | null {
-  if (!d) return null
-  const t = new Date(d).getTime()
-  return Number.isNaN(t) ? null : t
-}
+// Время и разбор даты — из `lib/datetime.ts`: раньше здесь стояли свои копии
+// `Intl.DateTimeFormat` и `parse`, и правило «часы по Москве» было написано
+// дважды (здесь и в `lib/venues.ts` для карты).
 
 // Событие без endDate считаем идущим DEFAULT_DURATION_MS после старта,
 // чтобы «Сейчас идёт» не пустовал между точечными пунктами афиши.
@@ -74,9 +70,9 @@ export function ProgramLive({ events }: { events: ProgramEvent[] }) {
     let nextId: number | string | null = null
     let nextStart = Infinity
     for (const e of events) {
-      const start = parse(e.startDate)
+      const start = parseDateMs(e.startDate)
       if (start === null) continue
-      const end = parse(e.endDate) ?? start + DEFAULT_DURATION_MS
+      const end = parseDateMs(e.endDate) ?? start + DEFAULT_DURATION_MS
       if (start <= now && now <= end) {
         map.set(e.id, 'live')
       } else if (start > now) {
@@ -100,11 +96,12 @@ export function ProgramLive({ events }: { events: ProgramEvent[] }) {
     !FEST_CANCELLED &&
     now !== null &&
     events.some((e) => {
-      const start = parse(e.startDate)
+      const start = parseDateMs(e.startDate)
       return start !== null && Math.abs(start - now) < 36 * 60 * 60_000
     })
   const liveEvents = liveWindow ? events.filter((e) => statusById.get(e.id) === 'live') : []
   const nextEvent = (liveWindow && events.find((e) => statusById.get(e.id) === 'next')) || null
+  const nextStartMs = nextEvent ? parseDateMs(nextEvent.startDate) : null
 
   return (
     <>
@@ -119,7 +116,7 @@ export function ProgramLive({ events }: { events: ProgramEvent[] }) {
             <>
               <span className="now-banner__label now-banner__label--next">Далее</span>
               <span className="now-banner__body">
-                {nextEvent!.title} — {fmtTime.format(new Date(nextEvent!.startDate))}
+                {nextEvent!.title} — {nextStartMs === null ? '' : formatMoscowTime(new Date(nextStartMs))}
                 {nextEvent!.venue ? ` · ${nextEvent!.venue}` : ''}
               </span>
             </>
@@ -131,6 +128,8 @@ export function ProgramLive({ events }: { events: ProgramEvent[] }) {
         {events.map((e) => {
           const status = liveWindow ? statusById.get(e.id) : undefined
           const visual = visualForEvent(e)
+          const startMs = parseDateMs(e.startDate)
+          const endMs = parseDateMs(e.endDate)
           return (
             <div
               className={`event${status === 'live' ? ' is-live' : ''}${status === 'next' ? ' is-next' : ''}${status === 'past' ? ' is-past' : ''}`}
@@ -140,14 +139,11 @@ export function ProgramLive({ events }: { events: ProgramEvent[] }) {
               <img className="event__image" src={visual.src} alt={visual.alt} loading="lazy" />
               <div className="event__content">
                 <div className="when">
-                  {fmtTime.format(new Date(e.startDate))}
-                  {e.endDate ? `–${fmtTime.format(new Date(e.endDate))}` : ''} — {e.title}
+                  {startMs === null ? null : formatTimeRange(startMs, endMs)} — {e.title}
                   {status === 'live' && <span className="status-badge status-badge--live">идёт сейчас</span>}
                   {status === 'next' && <span className="status-badge status-badge--next">далее</span>}
                 </div>
-                {e.venue || e.location ? (
-                  <div className="where">{[...new Set([e.venue, e.location].filter(Boolean))].join(' · ')}</div>
-                ) : null}
+                {e.venue || e.location ? <div className="where">{venueLabelOf(e)}</div> : null}
                 {e.summary ? <p>{e.summary}</p> : null}
               </div>
             </div>

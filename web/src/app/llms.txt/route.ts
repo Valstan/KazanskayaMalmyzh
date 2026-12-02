@@ -9,6 +9,7 @@ import {
   FEST_CANCEL_LEAD,
   FEST_CANCEL_NOTE,
   FEST_CANCEL_ANNOUNCED,
+  NEXT_FEST_YEAR,
 } from '../../lib/site'
 
 export const dynamic = 'force-static'
@@ -19,7 +20,7 @@ export function GET(): Response {
   // выдать отменённое событие за предстоящее.
   const status = FEST_CANCELLED
     ? `> ТЕКУЩИЙ СТАТУС: ${FEST_CANCEL_LEAD} ${FEST_CANCEL_NOTE}
-> Решение о ${FEST_DATE_YEAR} годе объявлено ${FEST_CANCEL_ANNOUNCED}. Дата ярмарки 2027 года пока не объявлена.
+> Решение о ${FEST_DATE_YEAR} годе объявлено ${FEST_CANCEL_ANNOUNCED}. Дата ярмарки ${NEXT_FEST_YEAR} года пока не объявлена.
 > Главная страница сейчас посвящена памяти о прошлых ярмарках и поездке в Малмыжский район.`
     : `> Праздник пройдёт ${FEST_DATE_HUMAN_PREP}. Тема карнавального
 > шествия ${FEST_DATE_YEAR} года — ${FEST_THEME}, к 90-летию Кировской области.`

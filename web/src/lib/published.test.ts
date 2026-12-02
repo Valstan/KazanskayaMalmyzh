@@ -1,3 +1,7 @@
+import { readFileSync, readdirSync } from 'node:fs'
+import { dirname, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 import { describe, expect, it, vi } from 'vitest'
 
 import { PUBLISHED_WHERE, publishedWhere, readPublished, type PublishedReader } from './published'
@@ -96,5 +100,45 @@ describe('чтение опубликованного', () => {
     expect(publishedWhere({ slug: { equals: 'a' } })).toEqual({
       and: [PUBLISHED_WHERE, { slug: { equals: 'a' } }],
     })
+  })
+})
+
+// ── Сторож: афиша читается одним хелпером ───────────────────────────────────
+//
+// ⚠️ ЧТО БЫЛО: /map и /program читали опубликованную афишу ОДИНАКОВЫМ запросом,
+// но запрос был написан в каждой странице своей строкой: `collection: 'events'`,
+// `sort: 'startDate'`, `limit: 100`. Правка одной страницы (другой предел,
+// другая сортировка) оставляла вторую старой — и карта показывала не всю
+// афишу, а программа — всю.
+//
+// Теперь чтение афиши — одна функция (`findPublishedEvents` в `lib/published.ts`),
+// а сторож ниже не даёт страницам вернуться к своему запросу.
+
+const SRC_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+
+const sourceFiles = (dir: string): string[] => {
+  const out: string[] = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = resolve(dir, entry.name)
+    if (entry.isDirectory()) out.push(...sourceFiles(full))
+    else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) out.push(full)
+  }
+  return out
+}
+
+/** Строка читает афишу из базы. Объединение типов — не чтение. */
+const isEventsQuery = (line: string): boolean => {
+  if (line.includes('|')) return false
+  return /collection:\s*'events'/.test(line) || /findPublished<[^>]*'events'/.test(line)
+}
+
+describe('афиша читается одним хелпером', () => {
+  it('коллекцию events читает только lib/published.ts', () => {
+    const allowed = resolve(SRC_ROOT, 'lib/published.ts')
+    const offenders = sourceFiles(SRC_ROOT)
+      .filter((file) => file !== allowed)
+      .filter((file) => readFileSync(file, 'utf8').split(/\r?\n/).some(isEventsQuery))
+      .map((file) => relative(SRC_ROOT, file))
+    expect(offenders).toEqual([])
   })
 })
