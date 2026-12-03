@@ -341,9 +341,19 @@ export const readBodyWithLimit = async (response: Response, maxBytes: number): P
   return Buffer.concat(chunks)
 }
 
-/** Расширение файла по MIME. */
+/**
+ * Расширение файла по MIME.
+ *
+ * ⚠️ Регистр MIME-типа не важен (RFC 2045: «the type, subtype, and parameter
+ * names are not case sensitive»): «Image/PNG» — тот же тип, что «image/png».
+ * Раньше таблица искала по строке как есть, то есть «image/PNG» не
+ * находился — и PNG сохранялся с расширением «.jpg» (файл отдавался с
+ * чужим именем, хотя тип в базе был верный).
+ */
 export const extFromMime = (mime: string): string =>
-  ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' })[mime] ?? 'jpg'
+  ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' })[
+    mime.toLowerCase()
+  ] ?? 'jpg'
 
 /** Отказ с освобождением тела: сокет возвращается в пул keep-alive. */
 const refuse = async (
@@ -426,7 +436,12 @@ export const downloadImage = async (
       }
 
       if (!response.ok) return await refuse(response, `HTTP ${response.status}`)
-      const mime = response.headers.get('content-type')?.split(';')[0]?.trim() || 'image/jpeg'
+      // MIME-тип регистронезависим (RFC 2045): «Image/PNG» — тот же тип, что
+      // «image/png». Раньше сравнение шло как есть, и законный «Image/PNG»
+      // отвергался как «not an image» — то есть приёмник ТЕРЯЛ фотографию из
+      // поста (замер 03.12, промт КАРМАНА #1081). Текст отказа прежний, но
+      // для типа в нижнем регистре — побайтно.
+      const mime = (response.headers.get('content-type')?.split(';')[0]?.trim() || 'image/jpeg').toLowerCase()
       if (!mime.startsWith('image/')) return await refuse(response, `not an image: ${mime}`)
       const data = await readBodyWithLimit(response, maxBytes)
       return { ok: true, image: { data, mime } }

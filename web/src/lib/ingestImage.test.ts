@@ -197,6 +197,35 @@ describe('скачивание картинки', () => {
     expect(result).toEqual({ ok: false, error: 'not an image: text/plain' })
   })
 
+  // ⚠️ MIME-тип регистронезависим (RFC 2045: «the type, subtype, and parameter
+  // names are not case sensitive»). Сервер вправе ответить «Image/PNG» — и это
+  // тот же тип, что «image/png».
+  it('MIME-тип в верхнем регистре — это тот же картинный тип', async () => {
+    // БЫЛО: `mime.startsWith('image/')` сравнивался регистрозависимо, то есть
+    // законный «Image/PNG» отвергался как «not an image» — и приёмник терял
+    // фотографию из поста без единого предупреждения конвейеру.
+    const fetchImpl = vi.fn(async () =>
+      new Response(new Uint8Array([1, 2, 3, 4]), { headers: { 'content-type': 'Image/PNG' } }),
+    )
+    const result = await downloadImage('https://cdn.example.com/x.png', {
+      lookupImpl: PUBLIC_LOOKUP,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })
+    expect(result.ok).toBe(true)
+    expect(result.ok && result.image.mime).toBe('image/png')
+  })
+
+  it('не-картинка в верхнем регистре — отказ, и текст прежний', async () => {
+    const fetchImpl = vi.fn(async () =>
+      new Response('User-agent: *', { headers: { 'content-type': 'Text/Plain' } }),
+    )
+    const result = await downloadImage('https://cdn.example.com/x.jpg', {
+      lookupImpl: PUBLIC_LOOKUP,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })
+    expect(result).toEqual({ ok: false, error: 'not an image: text/plain' })
+  })
+
   it('картинка приходит байтами и mime', async () => {
     const fetchImpl = vi.fn(async () =>
       new Response(new Uint8Array([1, 2, 3, 4]), { headers: { 'content-type': 'image/png' } }),
@@ -229,6 +258,13 @@ describe('расширение файла', () => {
     expect(extFromMime('image/webp')).toBe('webp')
     expect(extFromMime('image/gif')).toBe('gif')
     expect(extFromMime('image/svg+xml')).toBe('jpg')
+  })
+
+  it('регистр MIME-типа не влияет на расширение (RFC 2045)', () => {
+    // БЫЛО: таблица искала по строке как есть, то есть «image/PNG» не
+    // находился и PNG сохранялся с расширением «.jpg».
+    expect(extFromMime('image/PNG')).toBe('png')
+    expect(extFromMime('IMAGE/JPEG')).toBe('jpg')
   })
 })
 

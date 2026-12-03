@@ -4,7 +4,7 @@
 // источника). Фото — только с правами: фотоархив оргкомитета (owner) или посты
 // открытых пабликов с атрибуцией пост-источника. ⚠️ Не добавлять факты без источника.
 
-import { ORG_PHONE_CARNIVAL, ORG_PHONE_TRADE, phoneLabelAscii } from './site'
+import { FEST_AFISHA_SOURCE_URL, ORG_PHONE_CARNIVAL, ORG_PHONE_TRADE, phoneLabelAscii } from './site'
 
 export type YearPhoto = {
   /** Файл web/public/years/<src>.jpg */
@@ -56,12 +56,12 @@ const YEARS_RAW: YearInfo[] = [
         src: 'y2026-afisha',
         alt: 'Официальная афиша Ярмарки Казанской — 25 июля 2026',
         caption: 'Официальная афиша праздника',
-        credit: { label: 'РЦКД Малмыж, ВКонтакте', url: 'https://vk.com/wall-217788511_5327' },
+        credit: { label: 'РЦКД Малмыж, ВКонтакте', url: FEST_AFISHA_SOURCE_URL },
       },
     ],
     sources: [
       { label: 'Газета района, 08.07.2026', url: 'https://malmyzh-gazeta.ru/?module=articles&action=view&id=33002' },
-      { label: 'Официальная афиша (РЦКД, ВК)', url: 'https://vk.com/wall-217788511_5327' },
+      { label: 'Официальная афиша (РЦКД, ВК)', url: FEST_AFISHA_SOURCE_URL },
     ],
   },
   {
