@@ -9,6 +9,7 @@ import {
   type ThrottleStore,
 } from '../../../../lib/notify'
 import { NEXT_FEST_YEAR } from '../../../../lib/site'
+import { SUBSCRIBER_STATUS_CONFIRMED } from '../../../../lib/subscriberStatus'
 
 // GET /api/notify/confirm?token=… — подтверждение заявки (2-й шаг double opt-in).
 // Токен сверяем по хэшу; после успеха строка остаётся (тот же токен — для отписки).
@@ -32,11 +33,11 @@ export async function GET(request: Request): Promise<Response> {
     return notifyPage('Ссылка недействительна', 'Похоже, ссылка повреждена или уже использована. Оставьте почту заново на главной странице.')
   }
 
-  if (row.status !== 'confirmed') {
+  if (row.status !== SUBSCRIBER_STATUS_CONFIRMED) {
     await payload.update({
       collection: 'subscribers',
       id: row.id,
-      data: { status: 'confirmed' },
+      data: { status: SUBSCRIBER_STATUS_CONFIRMED },
       overrideAccess: true,
     })
   }

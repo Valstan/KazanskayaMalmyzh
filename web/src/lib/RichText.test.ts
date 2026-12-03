@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
-import { RichText, safeHref } from './RichText'
+import { RichText, safeHref, vkEmbedUrl } from './RichText'
 
 // Рендер ссылки в тексте поста — правило схемы URL.
 //
@@ -72,5 +72,58 @@ describe('RichText — ссылка в тексте', () => {
     const html = linkHtml('https://ok.example/x')
     expect(html).toContain('href="https://ok.example/x"')
     expect(html).toContain('rel="noopener"')
+  })
+
+  it('видео ВК встраивается плеером', () => {
+    const html = linkHtml('https://vk.com/video-217788511_5327')
+    expect(html).toContain('<iframe')
+    expect(html).toContain('https://vk.com/video_ext.php?oid=-217788511&amp;id=5327')
+  })
+
+  it('чужая ссылка с куском «vk.com/video…» остаётся ссылкой', () => {
+    // ⚠️ РЕД ПРОГОН (промт КАРМАНА #1129). Распознавание видео ВК искало
+    // «vk.com/video…» ПО ВСЕЙ СТРОКЕ, без проверки адреса. Поэтому ссылка на
+    // чужой сайт, в адресе которого этот куск случайно стоит, превращалась в
+    // iframe чужого видео — и настоящая ссылка пропадала из материала.
+    const html = linkHtml('https://example.com/?u=vk.com/video1_2')
+    expect(html).not.toContain('<iframe')
+    expect(html).toContain('href="https://example.com/?u=vk.com/video1_2"')
+  })
+})
+
+describe('vkEmbedUrl — адрес видео ВК', () => {
+  it('видео ВК распознаётся по адресу ВК', () => {
+    expect(vkEmbedUrl('https://vk.com/video-217788511_5327')).toBe(
+      'https://vk.com/video_ext.php?oid=-217788511&id=5327',
+    )
+    expect(vkEmbedUrl('https://m.vk.com/video-217788511_5327')).toBe(
+      'https://vk.com/video_ext.php?oid=-217788511&id=5327',
+    )
+  })
+
+  it('адрес без схемы — тоже адрес ВК', () => {
+    expect(vkEmbedUrl('vk.com/video1_2')).toBe('https://vk.com/video_ext.php?oid=1&id=2')
+  })
+
+  it('готовый плеер ВК отдаётся как есть', () => {
+    expect(vkEmbedUrl('https://vk.com/video_ext.php?oid=1&id=2')).toBe(
+      'https://vk.com/video_ext.php?oid=1&id=2',
+    )
+  })
+
+  it('чужой адрес с куском «vk.com/video…» — не видео', () => {
+    // ⚠️ КРАСНЫЙ ПРОГОН ДО ПРАВКИ (промт КАРМАНА #1129). Прежнее правило
+    // искало «vk.com/video…» по всей строке, и любой из этих адресов
+    // превращался в iframe чужого видео вместо ссылки.
+    expect(vkEmbedUrl('https://example.com/?u=vk.com/video1_2')).toBeNull()
+    expect(vkEmbedUrl('https://evil.example/vk.com/video-999_888')).toBeNull()
+    expect(vkEmbedUrl('mailto:info@vk.com/video1_2')).toBeNull()
+    expect(vkEmbedUrl('/news/vk.com/video1_2')).toBeNull()
+  })
+
+  it('похожие адреса ВК остаются ссылками', () => {
+    expect(vkEmbedUrl('https://vk.com/videos-217788511_5327')).toBeNull()
+    expect(vkEmbedUrl('https://vk.com/video?z=video-217788511_5327')).toBeNull()
+    expect(vkEmbedUrl('https://vk.com.evil.example/video1_2')).toBeNull()
   })
 })

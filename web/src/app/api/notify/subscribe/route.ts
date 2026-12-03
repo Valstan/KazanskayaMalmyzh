@@ -18,6 +18,10 @@ import {
   type ThrottleStore,
 } from '../../../../lib/notify'
 import { SITE_URL } from '../../../../lib/site'
+import {
+  SUBSCRIBER_STATUS_CONFIRMED,
+  SUBSCRIBER_STATUS_PENDING,
+} from '../../../../lib/subscriberStatus'
 
 // POST /api/notify/subscribe — «позовите меня на дату 2027» (вскрытие 08.10).
 // Тело: { email, [company] }. `company` — honeypot: бот заполняет, человек нет.
@@ -55,7 +59,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const row = await findSubscriberByEmail(payload, email)
 
-  if (row?.status === 'confirmed') return NextResponse.json({ ok: true })
+  if (row?.status === SUBSCRIBER_STATUS_CONFIRMED) return NextResponse.json({ ok: true })
 
   let createdId: string | number | null = null
   // Строка, у которой мы повернули токен, и ТОТ токен, который был до нас.
@@ -75,7 +79,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     } else {
       const created = await payload.create({
         collection: 'subscribers',
-        data: { email, status: 'pending', tokenHash, source: 'site-form' },
+        data: { email, status: SUBSCRIBER_STATUS_PENDING, tokenHash, source: 'site-form' },
         overrideAccess: true,
       })
       createdId = created.id
@@ -100,7 +104,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     // гонка) — отдаём исходную ошибку наружу, не прячем.
     const raced = await findSubscriberByEmail(payload, email).catch(() => undefined)
     if (!raced) throw err
-    if (raced.status === 'confirmed') return NextResponse.json({ ok: true })
+    if (raced.status === SUBSCRIBER_STATUS_CONFIRMED) return NextResponse.json({ ok: true })
     await payload.update({
       collection: 'subscribers',
       id: raced.id,
