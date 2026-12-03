@@ -2,6 +2,7 @@ import { getPayload } from 'payload'
 import { NextResponse } from 'next/server'
 
 import config from '@payload-config'
+import { errorOrText } from '../../../../lib/errors'
 import {
   buildPostData,
   discardMedia,
@@ -158,7 +159,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       })
       mediaIds.push(media.id)
     } catch (error) {
-      warnings.push(`image ${index}: ${error instanceof Error ? error.message : 'fetch failed'}`)
+      warnings.push(`image ${index}: ${errorOrText(error, 'fetch failed')}`)
     }
   }
 

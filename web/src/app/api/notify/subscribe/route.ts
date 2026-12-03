@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 
 import config from '@payload-config'
 import { isUniqueViolation } from '../../../../lib/dbErrors'
+import { errorReason } from '../../../../lib/errors'
 import { readJsonBody } from '../../../../lib/jsonBody'
 import {
   buildConfirmEmail,
@@ -126,7 +127,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     // не место (см. комментарий в `lib/auth/oidc.ts` и канон проекта).
     console.error(
       '[notify/subscribe] письмо не ушло:',
-      error instanceof Error ? error.message : String(error),
+      errorReason(error),
     )
     //
     // ⚠️ ГДЕ БЫЛА ПОТЕРЯ (разбор #498): у ПРЕЖНЕЙ pending-строки мы уже

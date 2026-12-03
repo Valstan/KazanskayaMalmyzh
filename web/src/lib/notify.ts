@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { Where } from 'payload'
 
 import { NEXT_FEST_YEAR } from './site'
+import { errorAsIs } from './errors'
 
 // Чистая логика списка «позвать на дату» (вскрытие 08.10): без БД и SMTP,
 // всё внешнее инжектится — поэтому тестируется без поднятия сервера.
@@ -327,7 +328,7 @@ export const restoreSubscriberToken = async (
     // оставить адрес заново.
     console.error(
       '[notify] прежний токен не восстановлен:',
-      error instanceof Error ? error.message : error,
+      errorAsIs(error),
     )
     return false
   }

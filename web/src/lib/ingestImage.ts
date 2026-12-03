@@ -1,6 +1,8 @@
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 
+import { errorOrText, errorReason } from './errors'
+
 // ── Скачивание картинки для приёмника ВК ──────────────────────────────────────
 //
 // ⚠️ ПОЧЕМУ ОТДЕЛЬНЫЙ МОДУЛЬ (разбор #498): адрес картинки приходит из ТЕЛА
@@ -232,7 +234,7 @@ export const checkImageUrl = async (raw: unknown, opts: CheckOptions = {}): Prom
   } catch (error) {
     return {
       ok: false,
-      error: `host not resolved: ${error instanceof Error ? error.message : String(error)}`,
+      error: `host not resolved: ${errorReason(error)}`,
     }
   }
   if (!addresses.length) return { ok: false, error: 'host not resolved' }
@@ -448,6 +450,6 @@ export const downloadImage = async (
     }
     return { ok: false, error: 'too many redirects' }
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'fetch failed' }
+    return { ok: false, error: errorOrText(error, 'fetch failed') }
   }
 }

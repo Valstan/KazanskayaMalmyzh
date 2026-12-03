@@ -12,6 +12,8 @@
 // ⚠️ Allowlist: принимаем ТОЛЬКО эти имена, что бы ни пришло из комнаты.
 // Якорь: новый секрет чужого выпуска в `.env.example` → добавить и сюда
 // (пара меняется вместе — свойство 2 спеки).
+import { errorReason } from '../errors'
+
 const ACCEPTED = new Set<string>(['ESA_CLIENT_SECRET_KAZANSKAYA'])
 
 // Свойство 6: bootstrap-конфиг самого клиента не принимается из хранилища,
@@ -172,7 +174,7 @@ export const ensureSecret = async (
       console.warn(`[secrets] ${name} получен из комнаты`)
       return { ok: true, reason: 'pulled', ignored }
     } catch (err) {
-      lastError = err instanceof Error ? err.message : String(err)
+      lastError = errorReason(err)
     }
   }
 
