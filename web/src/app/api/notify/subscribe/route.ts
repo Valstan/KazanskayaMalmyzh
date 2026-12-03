@@ -1,4 +1,4 @@
-import { getPayload, ValidationError, type Payload } from 'payload'
+import { getPayload, ValidationError } from 'payload'
 import { NextResponse } from 'next/server'
 
 import config from '@payload-config'
@@ -7,6 +7,7 @@ import { readJsonBody } from '../../../../lib/jsonBody'
 import {
   buildConfirmEmail,
   clientIp,
+  findSubscriberByEmail,
   hashToken,
   HONEYPOT_FIELD,
   mintToken,
@@ -26,20 +27,6 @@ import { SITE_URL } from '../../../../lib/site'
 // явный и осознанный: сервер уже проверил вход, коллекция `create: () => false`
 // закрыта для всех остальных (аудит #015).
 const slots: ThrottleStore = new Map()
-
-/** Строка подписчика по адресу — одна, как и в остальном коде. */
-const findSubscriber = async (
-  payload: Payload,
-  email: string,
-): Promise<{ id: string | number; status?: string; tokenHash?: string } | undefined> => {
-  const found = await payload.find({
-    collection: 'subscribers',
-    where: { email: { equals: email } },
-    limit: 1,
-    overrideAccess: true,
-  })
-  return found.docs[0] as { id: string | number; status?: string; tokenHash?: string } | undefined
-}
 
 export async function POST(request: Request): Promise<NextResponse> {
   // Тело — объект. `null` разбирается в JSON без ошибки, но обращение к полю
@@ -65,7 +52,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   const token = mintToken()
   const tokenHash = hashToken(token)
 
-  const row = await findSubscriber(payload, email)
+  const row = await findSubscriberByEmail(payload, email)
 
   if (row?.status === 'confirmed') return NextResponse.json({ ok: true })
 
@@ -110,7 +97,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     // Гонка (уникальный индекс) или отказ базы: если строка есть — работаем как
     // с повторной заявкой, поворачиваем токен. Если строки нет (отказ базы, а не
     // гонка) — отдаём исходную ошибку наружу, не прячем.
-    const raced = await findSubscriber(payload, email).catch(() => undefined)
+    const raced = await findSubscriberByEmail(payload, email).catch(() => undefined)
     if (!raced) throw err
     if (raced.status === 'confirmed') return NextResponse.json({ ok: true })
     await payload.update({

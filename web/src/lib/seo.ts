@@ -13,6 +13,8 @@ import {
   ORG_PHONE_TRADE,
 } from './site'
 
+import { eventEndMs, parseDateMs } from './datetime'
+
 // SEO/GEO-пакет #051: JSON-LD праздника. Один источник для главной и /program,
 // чтобы разметка не расходилась. Факты подтверждены афишей-2026 (пост РЦКД
 // -217788511_5327) и газетой района — см. docs/CONTENT_SOURCES.md.
@@ -130,17 +132,24 @@ export function festivalJsonLd(subEvents: FestivalSubEvent[] = []) {
     },
     ...(subEvents.length > 0
       ? {
-          subEvent: subEvents.map((e) => ({
-            '@type': 'Event',
-            name: e.title,
-            ...(e.summary ? { description: e.summary } : {}),
-            startDate: e.startDate,
-            ...(e.endDate ? { endDate: e.endDate } : {}),
-            eventStatus: FEST_CANCELLED
-              ? 'https://schema.org/EventCancelled'
-              : 'https://schema.org/EventScheduled',
-            location: e.venue ? { ...PLACE, name: `${e.venue}, г. Малмыж` } : PLACE,
-          })),
+          subEvent: subEvents.map((e) => {
+            // Окончание — по общему правилу (`lib/datetime.ts` → `eventEndMs`):
+            // конец раньше начала — это не окончание, а его отсутствие. Без
+            // этого в разметке попадало событие с `endDate` раньше `startDate`
+            // (замер 03.12) — такую разметку поисковик не считает корректной.
+            const end = eventEndMs(parseDateMs(e.startDate), parseDateMs(e.endDate))
+            return {
+              '@type': 'Event',
+              name: e.title,
+              ...(e.summary ? { description: e.summary } : {}),
+              startDate: e.startDate,
+              ...(end === null ? {} : { endDate: e.endDate }),
+              eventStatus: FEST_CANCELLED
+                ? 'https://schema.org/EventCancelled'
+                : 'https://schema.org/EventScheduled',
+              location: e.venue ? { ...PLACE, name: `${e.venue}, г. Малмыж` } : PLACE,
+            }
+          }),
         }
       : {}),
   }

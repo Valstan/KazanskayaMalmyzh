@@ -129,6 +129,36 @@ describe('festivalJsonLd — структура', () => {
     expect(ld.startDate).toBe('2026-07-25T09:00:00+03:00')
     expect(ld.endDate).toBe('2026-07-26T06:00:00+03:00')
   })
+
+  // ⚠️ Перевёрнутый интервал события (промт КАРМАНА #935). В админке `endDate`
+  // не проверяется против `startDate`, и редактор может сохранить конец раньше
+  // начала. Такое событие попадало в разметку с `endDate` раньше `startDate` —
+  // а такую разметку поисковик не считает корректной. Правило одно на
+  // программу, карту и разметку (`lib/datetime.ts` → `eventEndMs`).
+  it('у события с концом раньше начала в разметке остаётся только начало', async () => {
+    const { festivalJsonLd } = await loadSeo(true)
+    const ld = festivalJsonLd([
+      {
+        title: 'Концерт',
+        startDate: '2026-07-25T11:00:00+03:00',
+        endDate: '2026-07-25T10:00:00+03:00',
+        venue: 'Стадион',
+      },
+    ]) as { subEvent: { startDate: string; endDate?: string }[] }
+
+    expect(ld.subEvent[0]?.startDate).toBe('2026-07-25T11:00:00+03:00')
+    expect(ld.subEvent[0]?.endDate).toBeUndefined()
+  })
+
+  it('у обычного события конец в разметке прежний', async () => {
+    const { festivalJsonLd } = await loadSeo(true)
+    const ld = festivalJsonLd(EVENTS) as { subEvent: { name: string; endDate?: string }[] }
+
+    const withEnd = ld.subEvent.find((s) => s.name === 'Город мастеров')!
+    expect(withEnd.endDate).toBe('2026-07-25T15:00:00+03:00')
+    const withoutEnd = ld.subEvent.find((s) => s.name === 'Карнавальное шествие')!
+    expect(withoutEnd.endDate).toBeUndefined()
+  })
 })
 
 describe('programFaqJsonLd', () => {

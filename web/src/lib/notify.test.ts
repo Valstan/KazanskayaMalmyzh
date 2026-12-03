@@ -8,6 +8,7 @@ import {
   clientIp,
   confirmUrl,
   emailFieldRule,
+  findSubscriberByEmail,
   findSubscriberByToken,
   hashToken,
   HONEYPOT_FIELD,
@@ -266,6 +267,59 @@ describe('токен из письма', () => {
   it('нет строки — тоже undefined, а не исключение', async () => {
     const finder: SubscriberFinder = { find: async () => ({ docs: [] }) }
     expect(await findSubscriberByToken(finder, mintToken())).toBeUndefined()
+  })
+})
+
+// ── Поиск строки подписчика — одно правило (промт КАРМАНА #935) ──────────────
+//
+// ⚠️ ЗАЧЕМ. Поиск подписчика был написан дважды: по хэшу токена (маршруты
+// письма) и по адресу (роут подписки, копия прямо в файле роута). Две копии
+// одного правила разъезжаются при первой же правке, а правило «как найти
+// строку подписчика» — то самое, где разъезд дороже всего: по нему работают
+// подтверждение и отписка по ссылке из письма.
+
+describe('поиск подписчика по адресу', () => {
+  it('идёт по тому же правилу, что и поиск по токену', async () => {
+    const seen: unknown[] = []
+    const finder: SubscriberFinder = {
+      find: async (args) => {
+        seen.push(args)
+        return { docs: [{ id: 7, status: 'pending', tokenHash: 'a'.repeat(64) }] }
+      },
+    }
+
+    const row = await findSubscriberByEmail(finder, 'ivan@example.invalid')
+
+    expect(row).toEqual({ id: 7, status: 'pending', tokenHash: 'a'.repeat(64) })
+    expect(seen[0]).toEqual({
+      collection: 'subscribers',
+      where: { email: { equals: 'ivan@example.invalid' } },
+      limit: 1,
+      overrideAccess: true,
+    })
+  })
+
+  it('нет строки — undefined', async () => {
+    const finder: SubscriberFinder = { find: async () => ({ docs: [] }) }
+    expect(await findSubscriberByEmail(finder, 'ivan@example.invalid')).toBeUndefined()
+  })
+
+  it('поиск по токену и по адресу бьют в одну коллекцию тем же запросом', async () => {
+    const seen: unknown[] = []
+    const finder: SubscriberFinder = {
+      find: async (args) => {
+        seen.push(args)
+        return { docs: [] }
+      },
+    }
+
+    await findSubscriberByToken(finder, mintToken())
+    await findSubscriberByEmail(finder, 'ivan@example.invalid')
+
+    expect((seen[0] as { collection: string }).collection).toBe('subscribers')
+    expect((seen[1] as { collection: string }).collection).toBe('subscribers')
+    expect(seen[0]).toMatchObject({ limit: 1, overrideAccess: true })
+    expect(seen[1]).toMatchObject({ limit: 1, overrideAccess: true })
   })
 })
 

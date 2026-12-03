@@ -140,8 +140,13 @@ export const hashToken = (token: string): string =>
 /** Формат токена из письма: 32 байта в hex. */
 export const isTokenFormat = (token: string): boolean => /^[0-9a-f]{64}$/.test(token)
 
-/** Строка подписчика в том виде, как её видят маршруты письма. */
-export type SubscriberRow = { id: string | number; status?: string | null }
+/** Строка подписчика в том виде, как её видят маршруты письма и подписки. */
+export type SubscriberRow = {
+  id: string | number
+  status?: string | null
+  /** Хэш токена из письма — нужен для отката поворота (см. `restoreSubscriberToken`). */
+  tokenHash?: string | null
+}
 
 /**
  * Минимум от payload, который нужен роутам письма: так логику можно проверить
@@ -157,6 +162,31 @@ export type SubscriberFinder = {
 }
 
 /**
+ * Поиск строки подписчика по условию — ОДНО место.
+ *
+ * ⚠️ ПОЧЕМУ (промт КАРМАНА #935). Поиск подписчика был написан дважды: здесь —
+ * по хэшу токена (`findSubscriberByToken`, для маршрутов письма), и второй раз —
+ * в самом роуте подписки (`findSubscriber`, по адресу). Две копии одного
+ * правила разъезжаются при первой же правке, а правило «как найти строку
+ * подписчика» — то самое, где разъезд стоит дороже всего: по нему работают
+ * подтверждение и отписка по ссылке из письма.
+ *
+ * Теперь условие задаёт вызывающий, а запрос и разбор ответа — здесь.
+ */
+export const findSubscriberWhere = async (
+  finder: SubscriberFinder,
+  where: Where,
+): Promise<SubscriberRow | undefined> => {
+  const found = await finder.find({
+    collection: 'subscribers',
+    where,
+    limit: 1,
+    overrideAccess: true,
+  })
+  return found.docs[0] as SubscriberRow | undefined
+}
+
+/**
  * Поиск подписчика по токену из письма. Токен сверяется по хэшу: сам токен в
  * базе не лежит.
  *
@@ -166,15 +196,20 @@ export type SubscriberFinder = {
 export const findSubscriberByToken = async (
   finder: SubscriberFinder,
   token: string,
-): Promise<SubscriberRow | undefined> => {
-  const found = await finder.find({
-    collection: 'subscribers',
-    where: { tokenHash: { equals: hashToken(token) } },
-    limit: 1,
-    overrideAccess: true,
-  })
-  return found.docs[0] as SubscriberRow | undefined
-}
+): Promise<SubscriberRow | undefined> =>
+  findSubscriberWhere(finder, { tokenHash: { equals: hashToken(token) } })
+
+/**
+ * Поиск подписчика по адресу — тем же правилом, что и по токену.
+ *
+ * Адрес приходит уже нормализованным (`normalizeEmail`: обрезанные края,
+ * нижний регистр), то есть ровно в том виде, в каком он лежит в базе.
+ */
+export const findSubscriberByEmail = async (
+  finder: SubscriberFinder,
+  email: string,
+): Promise<SubscriberRow | undefined> =>
+  findSubscriberWhere(finder, { email: { equals: email } })
 
 /**
  * IP для троттлинга: первый из X-Forwarded-For, иначе общая корзина.

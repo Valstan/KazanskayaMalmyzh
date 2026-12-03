@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatMoscowDate, formatMoscowTime, formatTimeRange, parseDateMs } from './datetime'
+import { eventEndMs, formatMoscowDate, formatMoscowTime, formatTimeRange, parseDateMs } from './datetime'
 
 // Правило «часы праздника — московские» теперь одно: раньше копия форматтера
 // стояла и в `lib/venues.ts` (карта), и в `ProgramLive.tsx` (программа). Тест
@@ -47,5 +47,43 @@ describe('разбор даты', () => {
     expect(parseDateMs(null)).toBeNull()
     expect(parseDateMs(undefined)).toBeNull()
     expect(parseDateMs('вчера')).toBeNull()
+  })
+})
+
+// ── Окончание события: конец позже начала (промт КАРМАНА #935) ───────────────
+//
+// ⚠️ ЗАЧЕМ. В админке поле `endDate` не проверяется против `startDate`
+// (`collections/Events.ts` — у `endDate` нет `validate`), и редактор может
+// сохранить конец раньше начала. Правило одно на программу, карту и разметку:
+// конец раньше начала — это не окончание, а его отсутствие.
+
+describe('окончание события', () => {
+  const start = Date.parse('2026-07-25T09:00:00+03:00')
+
+  it('конец позже начала — окончание есть', () => {
+    expect(eventEndMs(start, Date.parse('2026-07-25T15:00:00+03:00'))).toBe(
+      Date.parse('2026-07-25T15:00:00+03:00'),
+    )
+  })
+
+  it('конец раньше начала — окончания нет (иначе «11:00–10:00»)', () => {
+    expect(eventEndMs(start, Date.parse('2026-07-25T08:00:00+03:00'))).toBeNull()
+  })
+
+  it('окончания нет — окончания нет', () => {
+    expect(eventEndMs(start, null)).toBeNull()
+    expect(eventEndMs(null, start)).toBeNull()
+    expect(eventEndMs(null, null)).toBeNull()
+  })
+
+  it('интервал с перевёрнутым концом печатается как точечное событие', () => {
+    expect(formatTimeRange(start, eventEndMs(start, Date.parse('2026-07-25T08:00:00+03:00')))).toBe(
+      '09:00',
+    )
+  })
+
+  it('корректный интервал не меняется', () => {
+    const end = Date.parse('2026-07-25T15:00:00+03:00')
+    expect(formatTimeRange(start, eventEndMs(start, end))).toBe('09:00–15:00')
   })
 })

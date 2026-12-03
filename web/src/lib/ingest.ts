@@ -169,6 +169,39 @@ export const normalizeRubric = (raw: unknown, warnings: string[]): Rubric | unde
 }
 
 /**
+ * ISO-дата: «2026-07-25» или «2026-07-25T09:20:00+03:00».
+ *
+ * Месяц и день — одна или две цифры (конвейер шлёт и «2026-7-5»), после даты —
+ * либо ничего, либо время с разделителем «T» или пробелом.
+ */
+const ISO_DATE = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ]|$)/
+
+const pad2 = (n: number): string => String(n).padStart(2, '0')
+
+/**
+ * Существует ли такая календарная дата.
+ *
+ * ⚠️ ПОЧЕМУ ПРОВЕРКА ОТДЕЛЬНО (замер 03.12, промт КАРМАНА #935). JavaScript
+ * разбирает «2026-02-30» без ошибки — и молча пересчитывает её на 2 марта
+ * (замер: `new Date('2026-02-30')` → `2026-03-02T00:00:00.000Z`). То есть
+ * несуществующая дата проходила проверку «разбирается как дата» и уезжала в
+ * базу СДВИНУТОЙ, а конвейер получал 201 без единого предупреждения.
+ *
+ * Тот же приём уже стоит в `lib/site.ts` (`parseFestDate`): «2026-02-30 — это
+ * 2 марта, а не 30 февраля». Два разбора даты, которые не согласны, — ровно
+ * тот класс расхождения, который проект сводит к одному месту.
+ */
+const calendarDateExists = (year: number, month: number, day: number): boolean => {
+  const probe = new Date(`${String(year).padStart(4, '0')}-${pad2(month)}-${pad2(day)}T00:00:00Z`)
+  if (Number.isNaN(probe.getTime())) return false
+  return (
+    probe.getUTCFullYear() === year &&
+    probe.getUTCMonth() + 1 === month &&
+    probe.getUTCDate() === day
+  )
+}
+
+/**
  * Дата из тела запроса — в коллекцию `posts`, поля `date` и `publishedAt`.
  *
  * ⚠️ Раньше эти два поля не проверялись вообще: `vkPostId`, `sourceUrl` и
@@ -178,13 +211,43 @@ export const normalizeRubric = (raw: unknown, warnings: string[]): Rubric | unde
  *
  * Значение НЕ переписывается: принятая дата уходит в бату той же строкой, что
  * прислали (иначе дата-only строка сдвинулась бы на сутки при разборе по
- * часовому поясу). Отвергается только то, что не разбирается как дата.
+ * часовому поясу).
+ *
+ * ⚠️ ЧТО ЕЩЁ ПРОВЕРЯЕТСЯ (промт КАРМАНА #935, замер 03.12). Правило было
+ * «отвергается только то, что не разбирается как дата» — но «разбирается» у
+ * JavaScript шире, чем календарь:
+ *
+ *   • «2026-02-30» → 2 марта (несуществующая дата, молча сдвинутая на 2 дня);
+ *   • «2026»      → 1 января (год без дня — не дата);
+ *   • «0»         → 31 декабря 1999 (мусор, разобранный как «час» в зоне
+ *     UTC−3 — такое умеет и V8).
+ *
+ * Всё это принималось, молча уезжало в базу и возвращало конвейеру 201 без
+ * предупреждения. Теперь дата — это дата: календарная (по ISO — строго, с
+ * проверкой существования; в другой записи — год И день), а не «что умеет
+ * разобрать new Date». Отвергнутое значение уходит в `warnings` тем же
+ * текстом, что и прежний мусор («date ignored: unparsable value»), то есть
+ * пост принимается БЕЗ даты — как и задумано этой веткой.
  */
 export const normalizeDate = (raw: unknown): string | undefined => {
   if (typeof raw !== 'string') return undefined
   const trimmed = raw.trim()
   if (!trimmed) return undefined
   if (Number.isNaN(new Date(trimmed).getTime())) return undefined
+
+  const iso = ISO_DATE.exec(trimmed)
+  if (iso) {
+    const year = Number(iso[1])
+    const month = Number(iso[2])
+    const day = Number(iso[3])
+    return calendarDateExists(year, month, day) ? trimmed : undefined
+  }
+
+  // Не ISO: дата принимается, только если в ней есть и год, и день. «2026»
+  // (год) и «0» (мусор) датами не являются — и разбирались в даты только
+  // потому, что умеет разобрать что угодно.
+  const numbers = trimmed.match(/\d+/g)
+  if (!numbers || numbers.length < 2) return undefined
   return trimmed
 }
 
