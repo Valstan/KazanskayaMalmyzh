@@ -127,11 +127,11 @@ function uploadParts(node: LexNode): { rel: unknown; value: unknown } {
  * Идентификатор медиа узла `upload` — число или строка; null — не медиа.
  *
  * Отдельная функция, а не разбор внутри `resolveUploadUrl`: тем же правилом
- * пользуется `lib/posts.ts`, чтобы узнать, какие снимки уже стоят В ТЕКСТЕ
+ * пользуется `inlineMediaIds` ниже, чтобы узнать, какие снимки уже стоят В ТЕКСТЕ
  * материала (промт КАРМАНА #1036: снимок не должен показываться второй раз в
  * сетке под текстом).
  */
-export function uploadMediaId(node: LexNode): number | string | null {
+function uploadMediaId(node: LexNode): number | string | null {
   const { rel, value } = uploadParts(node)
   if (rel !== 'media' || value == null) return null
   if (typeof value === 'object') {
@@ -145,7 +145,7 @@ export function uploadMediaId(node: LexNode): number | string | null {
  * Идентификаторы медиа, вставленных в текст материала (узлы `upload`).
  *
  * ⚠️ ЗАЧЕМ (промт КАРМАНА #1036, замер 03.12). Приёмник ВК раскладывает
- * снимки МЕЖДУ АБЗАЦАЦАМИ текста и кладёт их в поле `gallery` одновременно.
+ * снимки МЕЖДУ АБЗАЦАМИ текста и кладёт их в поле `gallery` одновременно.
  * Правило сетки («в сетке — только то, чего ещё не было показано») перечисляло
  * только шапку — про текст оно забыло, и снимок выходил на странице дважды.
  *
