@@ -3,7 +3,7 @@ import type { CollectionConfig } from 'payload'
 import { adminOrEditor } from '../access/adminOrEditor'
 import { authenticatedOrPublished } from '../access/authenticatedOrPublished'
 import { populatePublishedAt } from '../hooks/populatePublishedAt'
-import { revalidateEvent, revalidateEventDelete } from '../hooks/revalidateEvent'
+import { revalidateEvent, revalidateEventDelete } from '../hooks/revalidate'
 import { slugField } from '../fields/slug'
 
 // Программа праздника: время, место, описание, категория.

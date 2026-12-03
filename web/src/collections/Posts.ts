@@ -3,7 +3,7 @@ import type { CollectionConfig } from 'payload'
 import { adminOrEditor } from '../access/adminOrEditor'
 import { authenticatedOrPublished } from '../access/authenticatedOrPublished'
 import { populatePublishedAt } from '../hooks/populatePublishedAt'
-import { revalidatePost, revalidatePostDelete } from '../hooks/revalidatePost'
+import { revalidatePost, revalidatePostDelete } from '../hooks/revalidate'
 import { RUBRIC_OPTIONS } from '../lib/rubrics'
 import { slugField } from '../fields/slug'
 

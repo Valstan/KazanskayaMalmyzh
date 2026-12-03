@@ -2,7 +2,7 @@ import type { GlobalConfig } from 'payload'
 
 import { adminOrEditor } from '../access/adminOrEditor'
 import { anyone } from '../access/anyone'
-import { revalidateFestivalMap } from '../hooks/revalidateFestivalMap'
+import { revalidateFestivalMap } from '../hooks/revalidate'
 import { MAP_POINT_OPTIONS } from '../lib/mapPoints'
 
 // season-MVP «Карта фестиваля». Глобал (одна карта на фестиваль): план территории

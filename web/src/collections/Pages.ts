@@ -3,7 +3,7 @@ import type { CollectionConfig } from 'payload'
 import { adminOrEditor } from '../access/adminOrEditor'
 import { authenticatedOrPublished } from '../access/authenticatedOrPublished'
 import { populatePublishedAt } from '../hooks/populatePublishedAt'
-import { revalidatePageDoc, revalidatePageDelete } from '../hooks/revalidatePageDoc'
+import { revalidatePageDoc, revalidatePageDelete } from '../hooks/revalidate'
 import { slugField } from '../fields/slug'
 
 // Статические разделы: история ярмарки и города, как добраться, народы Малмыжа.

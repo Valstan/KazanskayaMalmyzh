@@ -1,4 +1,6 @@
 // Константы сайта. Все внешние URL — строго punycode (G133/G134).
+import { calendarDateExists } from './datetime'
+
 export const SITE_URL = process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3000'
 // Префикс имени сессионной cookie админки. Payload соберёт из него
 // `__Host-payload-token` и им же будет её читать.
@@ -63,6 +65,10 @@ type FestDate = { day: number; month: string; year: number; weekday: { nom: stri
  * тексты сайта. Разбор возвращает пустоту, а не бросает исключение: `site.ts` читает
  * почти каждая страница, и опечатка в дате не должна ронять сайт целиком. Саму
  * опечатку ловит тест `site.test.ts` — до выкатки.
+ *
+ * Проверка существования даты — общая (`lib/datetime.ts` → `calendarDateExists`):
+ * раньше та же проверка была написана здесь второй копией, а в приёмнике — третьей
+ * (промт КАРМАНА #979).
  */
 const parseFestDate = (iso: string): FestDate | null => {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim())
@@ -71,9 +77,8 @@ const parseFestDate = (iso: string): FestDate | null => {
   const month = Number(match[2])
   const day = Number(match[3])
   if (month < 1 || month > 12 || day < 1 || day > 31) return null
+  if (!calendarDateExists(year, month, day)) return null
   const date = new Date(`${iso.trim()}T12:00:00Z`)
-  if (Number.isNaN(date.getTime())) return null
-  if (date.getUTCDate() !== day || date.getUTCMonth() + 1 !== month || date.getUTCFullYear() !== year) return null
   const weekday = WEEKDAYS[date.getUTCDay()]
   if (!weekday) return null
   return { day, month: MONTHS_GENITIVE[month - 1], year, weekday }
