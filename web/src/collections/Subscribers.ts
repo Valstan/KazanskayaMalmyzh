@@ -4,6 +4,10 @@ import { adminOnly } from '../access/adminOnly'
 import { adminOrEditor } from '../access/adminOrEditor'
 import { emailFieldRule } from '../lib/notify'
 import { NEXT_FEST_YEAR } from '../lib/site'
+import {
+  SUBSCRIBER_STATUS_OPTIONS,
+  SUBSCRIBER_STATUS_PENDING,
+} from '../lib/subscriberStatus'
 
 // Список «позвать на дату» (вскрытие 08.10): посетитель оставляет почту, чтобы
 // получить ОДНО письмо, когда объявят дату Ярмарки (год — `NEXT_FEST_YEAR`).
@@ -55,11 +59,12 @@ export const Subscribers: CollectionConfig<'subscribers'> = {
       name: 'status',
       type: 'select',
       label: 'Статус',
-      defaultValue: 'pending',
-      options: [
-        { label: 'Ждёт подтверждения', value: 'pending' },
-        { label: 'Подтверждена', value: 'confirmed' },
-      ],
+      // Статус — из общего источника (`lib/subscriberStatus.ts`): раньше эти
+      // значения были написаны руками тут, в `defaultValue` и в двух
+      // маршрутах письма, и переименование опции в админке ломало подписку
+      // и подтверждение (промт КАРМАНА #1129).
+      defaultValue: SUBSCRIBER_STATUS_PENDING,
+      options: SUBSCRIBER_STATUS_OPTIONS,
       admin: { readOnly: true, description: 'Меняется только ссылками из писем.' },
     },
     {

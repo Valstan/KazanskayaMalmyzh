@@ -6,8 +6,12 @@ import { createRequire } from 'node:module'
 
 type NextCacheModule = {
   revalidatePath?: (path: string, type?: 'layout' | 'page') => void
-  revalidateTag?: (tag: string) => void
 }
+
+// ⚠️ `revalidateTag` из типа убран (промт КАРМАНА #1129): он был объявлен
+// рядом с `revalidatePath`, но ни модуль его не экспортировал, ни кто-либо его
+// не звал — то есть мёртвое объявление в карте модулей. Сброс кэша у нас идёт
+// по путям (`revalidatePath`), а не по меткам.
 
 const require = createRequire(import.meta.url)
 let cachedModule: NextCacheModule | null | undefined

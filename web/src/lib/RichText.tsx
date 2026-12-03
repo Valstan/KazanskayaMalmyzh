@@ -43,11 +43,69 @@ export function safeHref(url: string): string {
   return sanitizeUrl(url)
 }
 
+/** Хост ВК: `vk.com` или его поддомен (`m.vk.com`). */
+const isVkHost = (hostname: string): boolean => {
+  const host = hostname.toLowerCase()
+  return host === 'vk.com' || host.endsWith('.vk.com')
+}
+
+/** Адрес как объект URL; схемы нет — подставляем `https:` (так было раньше). */
+const parseAddress = (raw: string): URL | null => {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  try {
+    return new URL(trimmed)
+  } catch {
+    // Схемы нет («vk.com/video1_2»). Если схема есть, но адрес не разобрался —
+    // адрес негодный.
+    if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return null
+    try {
+      return new URL(`https://${trimmed}`)
+    } catch {
+      return null
+    }
+  }
+}
+
+/**
+ * Видео ВК — по АДРЕСУ, а не по куску строки.
+ *
+ * ⚠️ ПОЧЕМУ (промт КАРМАНА #1129, замер 04.12). Правило искало «vk.com/video…»
+ * ПО ВСЕЙ СТРОКЕ, без проверки адреса. То есть видео ВК распознавалось в
+ * любом месте строки — в чужом домене, в параметре запроса, в относительном
+ * пути, в `mailto:`. Каждый такой адрес превращался в iframe чужого видео, а
+ * САМА ССЫЛКА ПРОПАДАЛА из материала: читатель видел не то, куда вёл автор.
+ *
+ * Замерено (Node 24):
+ *   • `https://example.com/?u=vk.com/video1_2` → iframe `video_ext.php?oid=1&id=2`;
+ *   • `https://evil.example/vk.com/video-999_888` → iframe чужого видео;
+ *   • `mailto:info@vk.com/video1_2` → iframe;
+ *   • `/news/vk.com/video1_2` → iframe.
+ *
+ * Теперь адрес разбирается: схема — http(s), хост — ВК (`vk.com` или его
+ * поддомен, то есть `m.vk.com`), путь — `/video<oid>_<id>`. Всё прочее — обычная
+ * ссылка.
+ *
+ * ⚠️ ЧТО ОСТАЛОСЬ ПРЕЖНИМ. Настоящие адреса ВК распознаются как раньше:
+ * `https://vk.com/video-217788511_5327` и `https://m.vk.com/video-217788511_5327`
+ * дают тот же `video_ext.php?oid=…&id=…`; готовый плеер
+ * `https://vk.com/video_ext.php?oid=…&id=…` отдаётся как есть; адрес без схемы
+ * («vk.com/video1_2») распознаётся как раньше. Похожие адреса, которые и раньше
+ * не были видео (`/videos-…`, `/video?z=video-…`, `vk.com.evil.example`),
+ * остаются ссылками.
+ */
 export function vkEmbedUrl(url: string): string | null {
+  // Готовый плеер ВК — отдаём как есть (правило прежнее, без изменений).
   if (/^https?:\/\/vk\.com\/video_ext\.php/i.test(url)) return url
-  const m = /vk\.com\/video(-?\d+)_(\d+)/i.exec(url)
-  if (!m) return null
-  return `https://vk.com/video_ext.php?oid=${m[1]}&id=${m[2]}`
+
+  const parsed = parseAddress(url)
+  if (!parsed) return null
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+  if (!isVkHost(parsed.hostname)) return null
+
+  const match = /^\/video(-?\d+)_(\d+)/.exec(parsed.pathname)
+  if (!match) return null
+  return `https://vk.com/video_ext.php?oid=${match[1]}&id=${match[2]}`
 }
 
 function renderInline(children: unknown, keyPrefix: string): React.ReactNode[] {
