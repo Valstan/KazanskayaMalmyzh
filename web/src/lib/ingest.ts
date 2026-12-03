@@ -5,6 +5,7 @@ import type { Where } from 'payload'
 
 import { isUniqueViolation } from './dbErrors'
 import { calendarDateExists } from './datetime'
+import { errorAsIs } from './errors'
 import { RUBRIC_VALUES, type Rubric } from './rubrics'
 
 // Чистая логика приёмника ВК-конвейера, вынесенная из route.ts, чтобы её можно
@@ -213,7 +214,8 @@ export const normalizeDate = (raw: unknown): string | undefined => {
   if (typeof raw !== 'string') return undefined
   const trimmed = raw.trim()
   if (!trimmed) return undefined
-  if (Number.isNaN(new Date(trimmed).getTime())) return undefined
+  const parsed = new Date(trimmed)
+  if (Number.isNaN(parsed.getTime())) return undefined
 
   const iso = ISO_DATE.exec(trimmed)
   if (iso) {
@@ -223,11 +225,44 @@ export const normalizeDate = (raw: unknown): string | undefined => {
     return calendarDateExists(year, month, day) ? trimmed : undefined
   }
 
-  // Не ISO: дата принимается, только если в ней есть и год, и день. «2026»
-  // (год) и «0» (мусор) датами не являются — и разбирались в даты только
-  // потому, что умеет разобрать что угодно.
-  const numbers = trimmed.match(/\d+/g)
-  if (!numbers || numbers.length < 2) return undefined
+  // Не ISO: год и день обязаны быть НАЗВАНЫ в самой строке.
+  //
+  // ⚠️ ПОЧЕМУ ИМЕННО «НАЗВАНЫ» (замер 03.12, промт КАРМАНА #1111). Правило
+  // было: «в строке есть и год, и день», а код проверял только «числ не меньше
+  // двух». Разница видна на значениях, где год или день в строке есть, а в
+  // разборе — нет:
+  //
+  //   • «2026-07» → `new Date('2026-07')` = 2026-07-01. Год назван, а ДЕНЬ —
+  //     нет: значение сводится к 1 июля и уезжает в базу сдвинутым, притом
+  //     конвейер получает 201 без единого предупреждения (тот же класс, что
+  //     чинили в #935: «дата уехала в базу сдвинутой, а конвейер не знает»);
+  //   • «3.5» → `new Date('3.5')` = 2001-03-05. День назван, а ГОД — нет:
+  //     значение сводится к 5 марта 2001 года.
+  //
+  // Проверка — по самой строке: год и день, к которым значение сводится,
+  // должны встретиться в ней числами. Сравнение идёт и по местному времени,
+  // и по UTC: дата без времени разбирается как полночь по местному, а
+  // ISO-строка — как полночь по UTC, и на машине в другом поясе сдвинутый
+  // день иначе не нашёлся бы.
+  //
+  // Два уточнения:
+  //   • двузначный год («Jul 25 26») — тоже названный год;
+  //   • год и день — РАЗНЫЕ числа строки: одно число не может называть и
+  //     год, и день. Иначе «1» (разбирается как 1 января 2001 года) прошло
+  //     бы как дата, хотя в строке назван только один компонент.
+  const numbers = (trimmed.match(/\d+/g) ?? []).map(Number)
+  const days = new Set([parsed.getDate(), parsed.getUTCDate()])
+  const years = new Set([parsed.getFullYear(), parsed.getUTCFullYear()])
+  for (const year of [...years]) years.add(year % 100)
+  // Какие числа строки называют день, а какие — год.
+  const dayIndexes: number[] = []
+  const yearIndexes: number[] = []
+  numbers.forEach((value, index) => {
+    if (days.has(value)) dayIndexes.push(index)
+    if (years.has(value)) yearIndexes.push(index)
+  })
+  const named = dayIndexes.some((dayIndex) => yearIndexes.some((yearIndex) => yearIndex !== dayIndex))
+  if (!named) return undefined
   return trimmed
 }
 
@@ -413,7 +448,7 @@ export const discardMedia = async (store: MediaStore, mediaIds: number[]): Promi
       console.warn(
         '[ingest] медиа не удалено:',
         id,
-        error instanceof Error ? error.message : error,
+        errorAsIs(error),
       )
     }
   }

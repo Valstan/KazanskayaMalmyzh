@@ -9,6 +9,7 @@ import {
   seal,
 } from '../../../../../lib/auth/oidc'
 import { SESSION_COOKIE_ATTRS, TX_COOKIE, TX_MAX_AGE_S } from '../../../../../lib/auth/session'
+import { errorReason } from '../../../../../lib/errors'
 import { SITE_URL } from '../../../../../lib/site'
 
 // GET /api/auth/esa/login — начало входа через ЕСА.
@@ -43,7 +44,7 @@ export const GET = async (req: NextRequest): Promise<Response> => {
     discovery = await getDiscovery(cfg)
   } catch (err) {
     console.error(
-      `[auth/login] discovery не прочитан: ${err instanceof Error ? err.message : String(err)}`,
+      `[auth/login] discovery не прочитан: ${errorReason(err)}`,
     )
     return new Response('Service Unavailable', { status: 503 })
   }

@@ -23,6 +23,7 @@ import config from '../payload.config'
 
 import type { DataFromCollectionSlug, DataFromGlobalSlug, GlobalSlug, Where } from 'payload'
 
+import { errorReason } from './errors'
 import { PUBLISHED_WHERE, publishedWhere } from './publishedWhere'
 
 // Коллекции, у которых есть `_status` (то есть включены черновики). У остальных
@@ -59,8 +60,6 @@ export type PublishedReader = {
   }) => Promise<{ docs: unknown[] }>
 }
 
-const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error))
-
 /**
  * Опубликованные документы коллекции.
  *
@@ -82,7 +81,7 @@ export const readPublished = async <TSlug extends DraftedCollection>(
     })
     return res.docs as DataFromCollectionSlug<TSlug>[]
   } catch (error) {
-    console.warn(`[published] ${collection}: опубликованное не прочитано —`, reason(error))
+    console.warn(`[published] ${collection}: опубликованное не прочитано —`, errorReason(error))
     return []
   }
 }
@@ -101,7 +100,7 @@ export const findPublished = async <TSlug extends DraftedCollection>(
     const payload = await getPayload({ config })
     return await readPublished(payload, query)
   } catch (error) {
-    console.warn(`[published] ${query.collection}: база недоступна —`, reason(error))
+    console.warn(`[published] ${query.collection}: база недоступна —`, errorReason(error))
     return []
   }
 }
@@ -131,7 +130,7 @@ export const findGlobal = async <TSlug extends GlobalSlug>(slug: TSlug): Promise
     const payload = await getPayload({ config })
     return (await payload.findGlobal({ slug })) as DataFromGlobalSlug<TSlug> | null
   } catch (error) {
-    console.warn(`[published] глобал ${slug} не прочитан —`, reason(error))
+    console.warn(`[published] глобал ${slug} не прочитан —`, errorReason(error))
     return null
   }
 }

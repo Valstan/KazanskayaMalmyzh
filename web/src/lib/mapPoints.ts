@@ -22,8 +22,6 @@ export const MAP_POINT_TYPES = [
   { value: 'other', label: 'Другое', publicLabel: '' },
 ] as const
 
-export type MapPointType = (typeof MAP_POINT_TYPES)[number]['value']
-
 /** Опции селекта в админке — из того же источника, что и подписи на карте. */
 export const MAP_POINT_OPTIONS = MAP_POINT_TYPES.map((type) => ({
   label: type.label,

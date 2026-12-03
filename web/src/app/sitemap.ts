@@ -2,6 +2,7 @@ import type { MetadataRoute } from 'next'
 import { getPayload, type Payload } from 'payload'
 
 import config from '@payload-config'
+import { errorReason } from '../lib/errors'
 import { publishedWhere } from '../lib/publishedWhere'
 import { entryForPath, type SitemapDates } from '../lib/sitemap'
 import { SITE_URL } from '../lib/site'
@@ -12,8 +13,6 @@ import { yearsWithPage } from '../lib/years'
 // класс G203) и будет отдавать окаменелость. Часового окна свежести достаточно:
 // афиша меняется не чаще, а каждый хит краулера в БД не ходит.
 export const revalidate = 3600
-
-const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 /** max updatedAt опубликованной коллекции. БД недоступна — null, а не ложь. */
 const maxUpdatedAt = async (
@@ -37,7 +36,7 @@ const maxUpdatedAt = async (
   } catch (error) {
     // Молчать здесь — ровно класс «403 без тела»: отказ неотличим от «данных
     // нет». Путь редкий (только когда БД недоступна), в журнале — одна строка.
-    console.warn('[sitemap] maxUpdatedAt failed:', reason(error))
+    console.warn('[sitemap] maxUpdatedAt failed:', errorReason(error))
     return null
   }
 }
@@ -56,7 +55,7 @@ const mapUpdatedAt = async (payload: Payload): Promise<Date | null> => {
     const updatedAt = (global as { updatedAt?: unknown } | null)?.updatedAt
     return typeof updatedAt === 'string' ? new Date(updatedAt) : null
   } catch (error) {
-    console.warn('[sitemap] глобал карты не прочитан:', reason(error))
+    console.warn('[sitemap] глобал карты не прочитан:', errorReason(error))
     return null
   }
 }
@@ -85,7 +84,7 @@ const collectDates = async (): Promise<SitemapDates> => {
     ])
     return { events, posts, map, gallery }
   } catch (error) {
-    console.warn('[sitemap] база недоступна — карта сайта без дат:', reason(error))
+    console.warn('[sitemap] база недоступна — карта сайта без дат:', errorReason(error))
     return { events: null, posts: null, map: null, gallery: null }
   }
 }

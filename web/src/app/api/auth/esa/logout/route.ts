@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { esaEnv } from '../../../../../lib/auth/env'
 import { buildEndSessionUrl, getDiscovery } from '../../../../../lib/auth/oidc'
 import { clearAuthCookie, SESSION_COOKIE } from '../../../../../lib/auth/session'
+import { errorReason } from '../../../../../lib/errors'
 import { SITE_URL } from '../../../../../lib/site'
 
 // GET /api/auth/esa/logout — выход.
@@ -27,7 +28,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       out = buildEndSessionUrl(cfg, discovery)
     } catch (err) {
       console.error(
-        `[auth/logout] end_session недоступен: ${err instanceof Error ? err.message : String(err)}`,
+        `[auth/logout] end_session недоступен: ${errorReason(err)}`,
       )
     }
   }

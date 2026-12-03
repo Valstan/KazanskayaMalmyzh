@@ -19,6 +19,7 @@ import {
   sealSession,
   sessionFromClaims,
 } from '../../../../../lib/auth/session'
+import { errorReason } from '../../../../../lib/errors'
 import { touchVisitor } from '../../../../../lib/profile'
 import { SITE_URL } from '../../../../../lib/site'
 
@@ -101,6 +102,6 @@ export async function GET(req: NextRequest): Promise<Response> {
     })
     return res
   } catch (err) {
-    return fail(err instanceof Error ? err.message : String(err))
+    return fail(errorReason(err))
   }
 }
