@@ -1,3 +1,7 @@
+import { readFileSync, readdirSync } from 'node:fs'
+import { dirname, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 import { describe, expect, it } from 'vitest'
 
 import { compareVenueItems, groupByVenue, venueIconFor, venueLabelOf, venueNameOf, type VenueItem } from './venues'
@@ -247,5 +251,50 @@ describe('интервал события на карте', () => {
       { title: 'Открытие', startDate: '2026-07-25T09:00:00+03:00', venue: 'Стадион' },
     ])
     expect(groups[0]?.items[0]?.time).toBe('09:00')
+  })
+})
+
+// ── Сторож: площадка события — одно правило (промт КАРМАНА #1036) ───────────
+//
+// ⚠️ ЧТО БЫЛО. Площадку события показывали ТРИ МЕСТА, и правило у них было
+// разное: карта и список программы брали нормализованную строку
+// (`venueNameOf` / `venueLabelOf` — края обрезаны, площадка из одних пробелов
+// отброшена, при пустой площадке берётся место проведения), а разметка
+// (`lib/seo.ts`) и баннер «Далее» (`_components/ProgramLive.tsx`) — СЫРОЕ поле
+// `venue`. Замер 03.12: событие с площадкой «  Стадион  » в разметке выходило
+// как «  Стадион  , г. Малмыж», а событие без площадки (но с местом проведения)
+// в разметке было вовсе без площадки — тогда как программа показывала «Парк».
+//
+// Теперь правило одно (`lib/venues.ts`), а сторож ниже не даёт сырым полям
+// вернуться: читать `venue`/`location` события можно только здесь.
+
+const SRC_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+
+const sourceFiles = (dir: string): string[] => {
+  const out: string[] = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = resolve(dir, entry.name)
+    if (entry.isDirectory()) out.push(...sourceFiles(full))
+    else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) out.push(full)
+  }
+  return out
+}
+
+describe('площадка события — одно правило', () => {
+  it('сырые поля площадки и места читаются только в lib/venues.ts', () => {
+    const allowed = resolve(SRC_ROOT, 'lib/venues.ts')
+    // Чтение поля: `event.venue`, `e.location`, `nextEvent.venue` — с точкой.
+    // Объявление поля (`venue?: string | null`) — не чтение.
+    const RAW_FIELD = /[.)]\s*(venue|location)\b/
+    const offenders = sourceFiles(SRC_ROOT)
+      .filter((file) => file !== allowed)
+      .filter((file) =>
+        readFileSync(file, 'utf8')
+          .split(/\r?\n/)
+          .filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line))
+          .some((line) => RAW_FIELD.test(line)),
+      )
+      .map((file) => relative(SRC_ROOT, file))
+    expect(offenders).toEqual([])
   })
 })

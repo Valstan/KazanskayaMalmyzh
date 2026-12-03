@@ -14,6 +14,7 @@ import {
 } from './site'
 
 import { eventInterval } from './datetime'
+import { venueNameOf } from './venues'
 
 // SEO/GEO-пакет #051: JSON-LD праздника. Один источник для главной и /program,
 // чтобы разметка не расходилась. Факты подтверждены афишей-2026 (пост РЦКД
@@ -61,6 +62,16 @@ export type FestivalSubEvent = {
   startDate: string
   endDate?: string | null
   venue?: string | null
+  /**
+   * Место проведения — поле коллекции `events`.
+   *
+   * ⚠️ Раньше его не было в типе, хотя события приходят прямо из базы
+   * (`/program` → `findPublishedEvents`), то есть поле там есть. Из-за этого
+   * площадку пришлось брать из сырого `venue`, минуя общее правило
+   * (`lib/venues.ts` → `venueNameOf`), — а оно умеет и площадку, и место
+   * проведения (промт КАРМАНА #1036).
+   */
+  location?: string | null
 }
 
 const DESCRIPTION =
@@ -138,6 +149,16 @@ export function festivalJsonLd(subEvents: FestivalSubEvent[] = []) {
             // этого в разметку попадало событие с `endDate` раньше `startDate`
             // (замер 03.12) — такую разметку поисковик не считает корректной.
             const interval = eventInterval(e.startDate, e.endDate)
+            // Площадка — по общему правилу (`lib/venues.ts` → `venueNameOf`).
+            //
+            // ⚠️ Раньше здесь стояло СЫРОЕ поле `e.venue`, а карта и программа
+            // брали нормализованное (`venueNameOf`: края обрезаны, площадка из
+            // одних пробелов отброшена, при пустой площадке берётся место
+            // проведения). То есть одно и то же событие показывало своё место
+            // тремя способами: программа — «Парк», разметка — вовсе без
+            // площадки, а площадка с пробелами попадала в разметку как
+            // «  Стадион  , г. Малмыж» (замер 03.12, промт КАРМАНА #1036).
+            const venue = venueNameOf(e)
             return {
               '@type': 'Event',
               name: e.title,
@@ -147,7 +168,7 @@ export function festivalJsonLd(subEvents: FestivalSubEvent[] = []) {
               eventStatus: FEST_CANCELLED
                 ? 'https://schema.org/EventCancelled'
                 : 'https://schema.org/EventScheduled',
-              location: e.venue ? { ...PLACE, name: `${e.venue}, г. Малмыж` } : PLACE,
+              location: venue ? { ...PLACE, name: `${venue}, г. Малмыж` } : PLACE,
             }
           }),
         }

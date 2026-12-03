@@ -18,6 +18,15 @@ export type SitemapDates = {
    * в дате карты не была видна: страница менялась, а lastmod молчал.
    */
   map: Date | null
+  /**
+   * max updatedAt опубликованных альбомов галереи — для /gallery.
+   *
+   * ⚠️ Та же болезнь, что была с картой (промт КАРМАНА #1036): /gallery читает
+   * коллекцию `gallery` из базы, а дата в карте сайта молчала — правка альбома
+   * меняла страницу, а lastmod об этом не знал. Страница на коде (а не в базе)
+   * даты не получает: там сигнала свежести нет, и врать «сейчас» нельзя.
+   */
+  gallery: Date | null
 }
 
 /** Позднейшая из двух дат (null — даты нет). */
@@ -51,6 +60,9 @@ export const entryForPath = (path: string, dates: SitemapDates): SitemapEntry =>
   }
   if (path === '/news') {
     return dates.posts ? { ...base, lastModified: dates.posts } : base
+  }
+  if (path === '/gallery') {
+    return dates.gallery ? { ...base, lastModified: dates.gallery } : base
   }
   return base
 }

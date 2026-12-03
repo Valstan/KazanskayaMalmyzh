@@ -5,11 +5,20 @@
 // ⚠️ /map — единственная страница с ДВУМЯ источниками (афиша + глобал карты),
 // поэтому её lastmod — позднейшая из двух дат, а не только дата событий
 // (разбор #498: правка глобала меняла страницу, а дата молчала).
+//
+// ⚠️ /gallery — та же болезнь, только с одной коллекцией (разбор #1036:
+// правка альбома меняла страницу, а lastmod молчал — ровно то, что чинили
+// для /map в #832, но для галереи забыли).
 import { describe, expect, it } from 'vitest'
 
 import { entryForPath, latestOf } from './sitemap'
 
-const DATES = { events: new Date('2026-09-30T10:00:00.000Z'), posts: null, map: null }
+const DATES = {
+  events: new Date('2026-09-30T10:00:00.000Z'),
+  posts: null,
+  map: null,
+  gallery: null,
+}
 
 describe('entryForPath', () => {
   it('/program несёт дату событий', () => {
@@ -36,11 +45,22 @@ describe('entryForPath', () => {
 
   it('/news с новостями несёт дату постов', () => {
     const posts = new Date('2026-10-01T10:00:00.000Z')
-    expect(entryForPath('/news', { events: null, posts, map: null }).lastModified).toEqual(posts)
+    expect(entryForPath('/news', { events: null, posts, map: null, gallery: null }).lastModified).toEqual(posts)
+  })
+
+  // ⚠️ Правка альбома меняет страницу /gallery — и lastmod обязан это видеть.
+  it('/gallery несёт дату альбомов', () => {
+    const gallery = new Date('2026-10-02T10:00:00.000Z')
+    expect(entryForPath('/gallery', { ...DATES, gallery }).lastModified).toEqual(gallery)
+  })
+
+  it('/gallery без альбомов — без lastmod, а не с «сейчас»', () => {
+    expect(entryForPath('/gallery', DATES).lastModified).toBeUndefined()
   })
 
   it('страницы на коде — без lastmod', () => {
-    for (const path of ['/', '/history', '/years', '/years/2024', '/gallery', '/privacy']) {
+    // /gallery здесь НЕТ: она читает базу (коллекция `gallery`), а не код.
+    for (const path of ['/', '/history', '/years', '/years/2024', '/privacy']) {
       expect(entryForPath(path, DATES).lastModified).toBeUndefined()
     }
   })
@@ -49,6 +69,7 @@ describe('entryForPath', () => {
     expect(entryForPath('/', DATES)).toMatchObject({ changeFrequency: 'daily', priority: 1 })
     expect(entryForPath('/program', DATES)).toMatchObject({ changeFrequency: 'daily', priority: 0.7 })
     expect(entryForPath('/map', DATES)).toMatchObject({ changeFrequency: 'weekly', priority: 0.7 })
+    expect(entryForPath('/gallery', DATES)).toMatchObject({ changeFrequency: 'weekly', priority: 0.7 })
   })
 })
 

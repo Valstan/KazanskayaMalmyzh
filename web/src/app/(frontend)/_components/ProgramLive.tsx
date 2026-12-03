@@ -8,7 +8,7 @@ import { useNow } from '../../../lib/useNow'
 
 import { FEST_CANCELLED } from '../../../lib/site'
 
-import { venueLabelOf } from '../../../lib/venues'
+import { venueLabelOf, venueNameOf } from '../../../lib/venues'
 
 // Live-режим программы дня X (M3-минимум, адаптация ScheduleList Сабантуя):
 // баннер «Сейчас идёт / Далее» + статусы live/next/past у событий. Статусы
@@ -30,7 +30,10 @@ type Status = 'live' | 'next' | 'upcoming' | 'past'
 type EventVisual = { src: string; alt: string }
 
 function visualForEvent(event: ProgramEvent): EventVisual {
-  const text = [event.title, event.summary, event.venue, event.location].filter(Boolean).join(' ').toLocaleLowerCase('ru')
+  // Площадка и место — по общему правилу (`lib/venues.ts`): сырые поля тут
+  // брать нельзя, иначе одно и то же событие называло бы своё место разными
+  // способами (промт КАРМАНА #1036).
+  const text = [event.title, event.summary, venueLabelOf(event)].filter(Boolean).join(' ').toLocaleLowerCase('ru')
 
   if (text.includes('фейерверк') || text.includes('дискотек') || text.includes('неонов')) {
     return { src: '/decor/fireworks.jpg', alt: 'Фейерверк над вечерним праздником' }
@@ -107,6 +110,17 @@ export function ProgramLive({ events }: { events: ProgramEvent[] }) {
   const liveEvents = liveWindow ? events.filter((e) => statusById.get(e.id) === 'live') : []
   const nextEvent = (liveWindow && events.find((e) => statusById.get(e.id) === 'next')) || null
   const nextStartMs = nextEvent ? parseDateMs(nextEvent.startDate) : null
+  // Площадка для баннера — по общему правилу (`lib/venues.ts` → `venueNameOf`).
+  //
+  // ⚠️ Раньше здесь стояло СЫРОЕ поле `nextEvent.venue`, а список событий под
+  // баннером печатал нормализованную строку `venueLabelOf`. То есть одно и то
+  // же событие на одной странице называло своё место двумя способами: площадка
+  // из одних пробелов в баннере выглядела как «   », а место проведения (при
+  // пустой площадке) не попадало вовсе — хотя в списке под баннером было видно
+  // «Парк» (замер 03.12, промт КАРМАНА #1036).
+  //
+  // Баннер — компактная форма: площадка (без места проведения), как и была.
+  const nextVenue = nextEvent ? venueNameOf(nextEvent) : ''
 
   return (
     <>
@@ -122,7 +136,7 @@ export function ProgramLive({ events }: { events: ProgramEvent[] }) {
               <span className="now-banner__label now-banner__label--next">Далее</span>
               <span className="now-banner__body">
                 {nextEvent!.title} — {nextStartMs === null ? '' : formatMoscowTime(new Date(nextStartMs))}
-                {nextEvent!.venue ? ` · ${nextEvent!.venue}` : ''}
+                {nextVenue ? ` · ${nextVenue}` : ''}
               </span>
             </>
           )}
