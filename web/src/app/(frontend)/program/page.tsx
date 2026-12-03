@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 
 import { festivalJsonLd, jsonLdScript, programFaq, programFaqJsonLd } from '../../../lib/seo'
 import { findPublishedEvents } from '../../../lib/published'
-import { FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_NOTE, FEST_DATE_SHORT, FEST_DATE_YEAR, FEST_THEME } from '../../../lib/site'
+import { FEST_AFISHA_SOURCE_URL, FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_NOTE, FEST_DATE_SHORT, FEST_DATE_YEAR, FEST_THEME } from '../../../lib/site'
 import { Hero, Figure } from '../_components/Hero'
 import { CancelPlate } from '../_components/CancelNotice'
 import { ProgramLive, type ProgramEvent } from '../_components/ProgramLive'
@@ -117,7 +117,7 @@ export default async function ProgramPage() {
               {/* Афиша — яркий официальный документ; без пометки её легко принять за действующую */}
               {FEST_CANCELLED ? 'Официальная афиша 2026 года — праздник отменён, афиша не действует' : 'Официальная афиша праздника'}{' '}
               ·{' '}
-              <a href="https://vk.com/wall-217788511_5327" rel="noopener noreferrer" target="_blank">
+              <a href={FEST_AFISHA_SOURCE_URL} rel="noopener noreferrer" target="_blank">
                 источник: РЦКД Малмыж, ВКонтакте
               </a>
             </figcaption>

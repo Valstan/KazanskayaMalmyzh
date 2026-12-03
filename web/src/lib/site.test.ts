@@ -10,6 +10,7 @@ import { Users } from '../collections/Users'
 import { YEARS, yearsIndexDescription } from './years'
 
 import {
+  FEST_AFISHA_SOURCE_URL,
   FEST_DATE_HUMAN,
   FEST_DATE_HUMAN_PREP,
   FEST_DATE_ISO,
@@ -251,6 +252,43 @@ describe('телефоны оргкомитета — один источник 
       return /83347|7833472/.test(text)
     })
     expect(offenders).toEqual([])
+  })
+})
+
+// ── Источник официальной афиши: один адрес, а не четыре копии (промт #1081) ────
+//
+// ⚠️ ЧТО БЫЛО. Адрес поста, где опубликована официальная афиша праздника (РЦКД
+// Малмыж, ВКонтакте), был написан руками в ЧЕТЫРЁХ местах: реестр фото
+// (`lib/imageCredits.ts`), подпись под афишей на `/program` и дважды в
+// летописи (`lib/years.ts` — подпись снимка и строка источников). Это тот же
+// класс, что с телефонами (разбор #905): факт, написанный в нескольких
+// копиях, разъезжается при первой же правке — и тогда «Источники фотографий»
+// указывают на один пост, а подпись под афишей — на другой.
+//
+// Теперь адрес — одна константа, а сторож не даёт литералу вернуться в код.
+// Видимый вывод — побайтно прежний.
+describe('источник официальной афиши — один адрес', () => {
+  it('адрес поста-источника не написан руками больше нигде', () => {
+    const consumers = [
+      'src/lib/imageCredits.ts',
+      'src/app/(frontend)/program/page.tsx',
+      'src/lib/years.ts',
+      // Разметка: адрес там только в комментарии — и комментарий сторож не видит.
+      'src/lib/seo.ts',
+    ]
+    const isComment = (line: string): boolean => /^\s*(\/\/|\/\*|\*|\{\/\*)/.test(line)
+    const offenders = consumers.filter((file) => {
+      const text = readFileSync(resolve(WEB_ROOT, file), 'utf8')
+      return text
+        .split(/\r?\n/)
+        .filter((line) => !isComment(line))
+        .some((line) => line.includes('217788511_5327'))
+    })
+    expect(offenders).toEqual([])
+  })
+
+  it('адрес — тот же пост, что был (значение зафиксировано)', () => {
+    expect(FEST_AFISHA_SOURCE_URL).toBe('https://vk.com/wall-217788511_5327')
   })
 })
 

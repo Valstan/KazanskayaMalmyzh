@@ -69,6 +69,24 @@ const secretsEndpoint = (raw: string, name: string): string | null => {
 const defaultSleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 /**
+ * Есть ли значение — ОДНО правило на весь модуль.
+ *
+ * ⚠️ ПОЧЕМУ ОДНО (замер 03.12, промт КАРМАНА #1081). Раньше «значение есть»
+ * проверялось дважды и по-разному: вверху — как `env[name]` (истина), а в
+ * разборе ответа комнаты — как `env[key] !== undefined` (определено). То есть
+ * ПУСТАЯ строка в окружении («секрет объявлен, но пуст») отменяла до-тяг:
+ * значение из комнаты пропускалось по правилу «локальное сильнее», секрет не
+ * подставлялся, `esaConfig()` возвращал null — и вход отвечал
+ * «auth=unavailable». Причина в журнале при этом называлась неверно («ответ
+ * 200, но значения нет»), хотя значение в ответе было.
+ *
+ * Теперь «значение есть» — это непустая строка, и правило одно: пустое
+ * значение равно отсутствию значения (свойство 3 спеки — локальное сильнее,
+ * но сильнее только то, что действительно есть).
+ */
+const hasValue = (value: unknown): value is string => typeof value === 'string' && value !== ''
+
+/**
  * Достаёт `name` в окружение, если его там нет: до 3 попыток в комнату
  * (паузы 1 с / 3 с, таймаут 5 с), кулдаун 5 минут между безуспешными заходами.
  * Best-effort: любой отказ — предупреждение в лог и `ok:false`, вызывающий код
@@ -89,7 +107,7 @@ export const ensureSecret = async (
     console.warn(`[secrets] ${name} вне allowlist — до-тяг не выполняется`)
     return nothing('not-accepted')
   }
-  if (env[name]) return { ok: true, reason: 'already-present', ignored: [] }
+  if (hasValue(env[name])) return { ok: true, reason: 'already-present', ignored: [] }
 
   const token = env.SECRETS_TOKEN
   if (!token) {
@@ -135,8 +153,10 @@ export const ensureSecret = async (
           ignored.push(key) // имена, НЕ значения (свойство 7)
           continue
         }
-        if (env[key] !== undefined) continue // systemd сильнее (свойство 3)
-        if (typeof value !== 'string' || !value) continue
+        // Локальное сильнее (свойство 3) — но только если в окружении есть
+        // ЗНАЧЕНИЕ. Пустая строка — это отсутствие значения, а не значение.
+        if (hasValue(env[key])) continue
+        if (!hasValue(value)) continue
         env[key] = value
         if (key === name) pulled = true
       }

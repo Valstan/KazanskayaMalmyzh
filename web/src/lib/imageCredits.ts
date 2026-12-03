@@ -6,6 +6,9 @@
 // производные распространяются под той же лицензией). Все свободные — Wikimedia
 // Commons. Событийные фото самого праздника из ВК добавляются отдельно (с ссылкой
 // на пост-источник) по мере харвеста через шлюз SARAFAN.
+
+import { FEST_AFISHA_SOURCE_URL } from './site'
+
 export type ImageCredit = {
   /** Базовый slug файла в /decor */
   slug: string
@@ -84,7 +87,7 @@ export const IMAGE_CREDITS: ImageCredit[] = [
     author: 'Оргкомитет праздника (РЦКД Малмыж)',
     license: 'Официальная афиша оргкомитета',
     licenseUrl: null,
-    sourceUrl: 'https://vk.com/wall-217788511_5327',
+    sourceUrl: FEST_AFISHA_SOURCE_URL,
     usage: 'Программа — афиша праздника целиком',
   },
   {
