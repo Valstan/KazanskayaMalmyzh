@@ -4,6 +4,7 @@ import { randomBytes, timingSafeEqual } from 'crypto'
 import type { Where } from 'payload'
 
 import { isUniqueViolation } from './dbErrors'
+import { calendarDateExists } from './datetime'
 import { RUBRIC_VALUES, type Rubric } from './rubrics'
 
 // Чистая логика приёмника ВК-конвейера, вынесенная из route.ts, чтобы её можно
@@ -176,31 +177,6 @@ export const normalizeRubric = (raw: unknown, warnings: string[]): Rubric | unde
  */
 const ISO_DATE = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ]|$)/
 
-const pad2 = (n: number): string => String(n).padStart(2, '0')
-
-/**
- * Существует ли такая календарная дата.
- *
- * ⚠️ ПОЧЕМУ ПРОВЕРКА ОТДЕЛЬНО (замер 03.12, промт КАРМАНА #935). JavaScript
- * разбирает «2026-02-30» без ошибки — и молча пересчитывает её на 2 марта
- * (замер: `new Date('2026-02-30')` → `2026-03-02T00:00:00.000Z`). То есть
- * несуществующая дата проходила проверку «разбирается как дата» и уезжала в
- * базу СДВИНУТОЙ, а конвейер получал 201 без единого предупреждения.
- *
- * Тот же приём уже стоит в `lib/site.ts` (`parseFestDate`): «2026-02-30 — это
- * 2 марта, а не 30 февраля». Два разбора даты, которые не согласны, — ровно
- * тот класс расхождения, который проект сводит к одному месту.
- */
-const calendarDateExists = (year: number, month: number, day: number): boolean => {
-  const probe = new Date(`${String(year).padStart(4, '0')}-${pad2(month)}-${pad2(day)}T00:00:00Z`)
-  if (Number.isNaN(probe.getTime())) return false
-  return (
-    probe.getUTCFullYear() === year &&
-    probe.getUTCMonth() + 1 === month &&
-    probe.getUTCDate() === day
-  )
-}
-
 /**
  * Дата из тела запроса — в коллекцию `posts`, поля `date` и `publishedAt`.
  *
@@ -228,6 +204,10 @@ const calendarDateExists = (year: number, month: number, day: number): boolean =
  * разобрать new Date». Отвергнутое значение уходит в `warnings` тем же
  * текстом, что и прежний мусор («date ignored: unparsable value»), то есть
  * пост принимается БЕЗ даты — как и задумано этой веткой.
+ *
+ * ⚠️ Проверка существования даты — общая (`lib/datetime.ts` →
+ * `calendarDateExists`, промт КАРМАНА #979). Раньше та же проверка стояла
+ * здесь второй копией, а в `lib/site.ts` → `parseFestDate` — третьей.
  */
 export const normalizeDate = (raw: unknown): string | undefined => {
   if (typeof raw !== 'string') return undefined

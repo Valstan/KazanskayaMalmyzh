@@ -2,7 +2,7 @@
 
 import React, { useMemo } from 'react'
 
-import { eventEndMs, formatMoscowTime, formatTimeRange, parseDateMs } from '../../../lib/datetime'
+import { eventInterval, formatMoscowTime, parseDateMs } from '../../../lib/datetime'
 
 import { useNow } from '../../../lib/useNow'
 
@@ -70,13 +70,14 @@ export function ProgramLive({ events }: { events: ProgramEvent[] }) {
     let nextId: number | string | null = null
     let nextStart = Infinity
     for (const e of events) {
-      const start = parseDateMs(e.startDate)
-      if (start === null) continue
-      // Окончание — по общему правилу (`lib/datetime.ts` → `eventEndMs`): конец
+      // Интервал — по общему правилу (`lib/datetime.ts` → `eventInterval`): конец
       // раньше начала — это не окончание, а его отсутствие (иначе событие
       // никогда не было бы «идёт сейчас»). То же правило — в группировке
-      // афиши на карте и в разметке.
-      const end = eventEndMs(start, parseDateMs(e.endDate)) ?? start + DEFAULT_DURATION_MS
+      // афиши на карте, в разметке и в ВИДИМОМ интервале ниже.
+      const interval = eventInterval(e.startDate, e.endDate)
+      if (!interval) continue
+      const start = interval.start
+      const end = interval.end ?? start + DEFAULT_DURATION_MS
       if (start <= now && now <= end) {
         map.set(e.id, 'live')
       } else if (start > now) {
@@ -132,8 +133,16 @@ export function ProgramLive({ events }: { events: ProgramEvent[] }) {
         {events.map((e) => {
           const status = liveWindow ? statusById.get(e.id) : undefined
           const visual = visualForEvent(e)
-          const startMs = parseDateMs(e.startDate)
-          const endMs = parseDateMs(e.endDate)
+          // Тот же интервал, что и в статусе: конец раньше начала — это не
+          // окончание, а его отсутствие. Раньше здесь стоял СЫРОЙ `endDate`,
+          // и событие печаталось как «11:00–10:00» (замер 03.12, промт
+          // КАРМАНА #979) — то есть дефект, объявленный закрытым в #935, жил
+          // там, где человек его читает.
+          const interval = eventInterval(e.startDate, e.endDate)
+          // Строка «где» — по НОРМАЛИЗОВАННЫМ частям (`venueLabelOf`), и
+          // показывается по тому же правилу: пустая площадка из одних пробелов
+          // не должна оставлять на странице пустой блок.
+          const where = venueLabelOf(e)
           return (
             <div
               className={`event${status === 'live' ? ' is-live' : ''}${status === 'next' ? ' is-next' : ''}${status === 'past' ? ' is-past' : ''}`}
@@ -143,11 +152,11 @@ export function ProgramLive({ events }: { events: ProgramEvent[] }) {
               <img className="event__image" src={visual.src} alt={visual.alt} loading="lazy" />
               <div className="event__content">
                 <div className="when">
-                  {startMs === null ? null : formatTimeRange(startMs, endMs)} — {e.title}
+                  {interval ? interval.time : null} — {e.title}
                   {status === 'live' && <span className="status-badge status-badge--live">идёт сейчас</span>}
                   {status === 'next' && <span className="status-badge status-badge--next">далее</span>}
                 </div>
-                {e.venue || e.location ? <div className="where">{venueLabelOf(e)}</div> : null}
+                {where ? <div className="where">{where}</div> : null}
                 {e.summary ? <p>{e.summary}</p> : null}
               </div>
             </div>

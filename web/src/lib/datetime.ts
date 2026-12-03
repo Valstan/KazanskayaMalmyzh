@@ -75,3 +75,78 @@ export const eventEndMs = (startMs: number | null, endMs: number | null): number
   if (startMs === null || endMs === null) return null
   return endMs < startMs ? null : endMs
 }
+
+/**
+ * Существует ли такая календарная дата.
+ *
+ * ⚠️ ПОЧЕМУ ПРОВЕРКА ПО КОМПОНЕНТАМ (замер 03.12, промт КАРМАНА #935).
+ * JavaScript разбирает «2026-02-30» без ошибки — и молча пересчитывает её на
+ * 2 марта (замер: `new Date('2026-02-30')` → `2026-03-02T00:00:00.000Z`).
+ * То есть несуществующая дата проходила проверку «разбирается как дата» и
+ * уезжала в базу СДВИНУТОЙ, а конвейер получал 201 без единого предупреждения.
+ *
+ * Проверка — round-trip по компонентам: дата собирается из года, месяца и дня
+ * и разбирается обратно; если разбор дал другой день, такой даты не бывает.
+ * Полдень вместо полуночи — чтобы результат не зависел от часового пояса
+ * машины.
+ *
+ * ⚠️ ПОЧЕМУ ОДНА ПРОВЕРКА НА ПРОЕКТ (промт КАРМАНА #979). Проверка календаря
+ * была написана ДВАЖДЫ: в `lib/site.ts` → `parseFestDate` (дата праздника) и в
+ * `lib/ingest.ts` → `calendarDateExists` (дата из тела запроса). Расхождение
+ * между двумя копиями молчаливое: правило есть, а какая из двух сработает —
+ * зависит от того, чей файл правили первым. Теперь правило одно.
+ */
+export const calendarDateExists = (year: number, month: number, day: number): boolean => {
+  const pad2 = (n: number): string => String(n).padStart(2, '0')
+  const probe = new Date(`${String(year).padStart(4, '0')}-${pad2(month)}-${pad2(day)}T12:00:00Z`)
+  if (Number.isNaN(probe.getTime())) return false
+  return (
+    probe.getUTCFullYear() === year &&
+    probe.getUTCMonth() + 1 === month &&
+    probe.getUTCDate() === day
+  )
+}
+
+/** Интервал события: начало, окончание и строка для показа. */
+export type EventInterval = {
+  /** Начало, ms since epoch */
+  start: number
+  /** Окончание, ms since epoch; null — окончания нет (точечное событие) */
+  end: number | null
+  /** Строка для показа: «09:00» или «09:00–15:00» */
+  time: string
+}
+
+/**
+ * Интервал события — ОДНО правило на программу, карту и разметку.
+ *
+ * ⚠️ ЗАЧЕМ (промт КАРМАНА #979, замер 03.12). Правило «конец позже начала»
+ * (`eventEndMs` выше) было применено к трём местам, но НЕ ОДИНАково:
+ *
+ *   • карта (`lib/venues.ts` → `groupByVenue`) — правило применено;
+ *   • разметка (`lib/seo.ts` → `festivalJsonLd`) — правило применено;
+ *   • программа (`_components/ProgramLive.tsx`) — правило применено только к
+ *     СТАТУСУ («идёт сейчас»), а ВИДИМЫЙ интервал печатался сырым `endDate`.
+ *
+ * Замерено на собственном коде (рендер программы, `ProgramLive.test.ts`):
+ * событие с началом 11:00 и концом 10:00 печаталось на /program как
+ * «11:00–10:00» — то есть дефект, который раунд #935 объявил закрытым, живёт
+ * там, где человек его читает. Правило применялось к трём местам, а вывод
+ * считался в четырёх.
+ *
+ * Теперь интервал — одна функция: и «конец раньше начала», и строка «09:00»
+ * берутся из неё, а сторож (`datetime.test.ts`) не даёт собрать интервал в
+ * другом месте.
+ *
+ * Для корректных данных (начало и конец разбираются, конец позже начала) вывод
+ * побайтно прежний.
+ */
+export const eventInterval = (
+  startDate: string | null | undefined,
+  endDate: string | null | undefined,
+): EventInterval | null => {
+  const start = parseDateMs(startDate)
+  if (start === null) return null
+  const end = eventEndMs(start, parseDateMs(endDate))
+  return { start, end, time: formatTimeRange(start, end) }
+}

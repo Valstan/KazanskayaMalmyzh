@@ -3,7 +3,7 @@ import type { CollectionConfig } from 'payload'
 import { adminOrEditor } from '../access/adminOrEditor'
 import { authenticatedOrPublished } from '../access/authenticatedOrPublished'
 import { populatePublishedAt } from '../hooks/populatePublishedAt'
-import { revalidateGallery, revalidateGalleryDelete } from '../hooks/revalidateGallery'
+import { revalidateGallery, revalidateGalleryDelete } from '../hooks/revalidate'
 import { slugField } from '../fields/slug'
 
 // Галерея — фото и видео. Фото через Media, видео — встраивание плеером

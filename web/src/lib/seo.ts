@@ -13,7 +13,7 @@ import {
   ORG_PHONE_TRADE,
 } from './site'
 
-import { eventEndMs, parseDateMs } from './datetime'
+import { eventInterval } from './datetime'
 
 // SEO/GEO-пакет #051: JSON-LD праздника. Один источник для главной и /program,
 // чтобы разметка не расходилась. Факты подтверждены афишей-2026 (пост РЦКД
@@ -133,17 +133,17 @@ export function festivalJsonLd(subEvents: FestivalSubEvent[] = []) {
     ...(subEvents.length > 0
       ? {
           subEvent: subEvents.map((e) => {
-            // Окончание — по общему правилу (`lib/datetime.ts` → `eventEndMs`):
+            // Окончание — по общему правилу (`lib/datetime.ts` → `eventInterval`):
             // конец раньше начала — это не окончание, а его отсутствие. Без
-            // этого в разметке попадало событие с `endDate` раньше `startDate`
+            // этого в разметку попадало событие с `endDate` раньше `startDate`
             // (замер 03.12) — такую разметку поисковик не считает корректной.
-            const end = eventEndMs(parseDateMs(e.startDate), parseDateMs(e.endDate))
+            const interval = eventInterval(e.startDate, e.endDate)
             return {
               '@type': 'Event',
               name: e.title,
               ...(e.summary ? { description: e.summary } : {}),
               startDate: e.startDate,
-              ...(end === null ? {} : { endDate: e.endDate }),
+              ...(interval && interval.end !== null ? { endDate: e.endDate } : {}),
               eventStatus: FEST_CANCELLED
                 ? 'https://schema.org/EventCancelled'
                 : 'https://schema.org/EventScheduled',
