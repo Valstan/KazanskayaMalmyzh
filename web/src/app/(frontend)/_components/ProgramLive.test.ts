@@ -1,6 +1,6 @@
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi, afterEach } from 'vitest'
 
 import { ProgramLive, type ProgramEvent } from './ProgramLive'
 
@@ -38,6 +38,26 @@ const EVENT_REVERSED: ProgramEvent[] = [
     venue: 'Стадион',
   },
 ]
+
+// Баннер «Далее» появляется только на клиенте (часы живут в `useNow`), поэтому
+// для него нужен модуль с подставленными часами и снятым флагом отмены.
+const { NOW } = vi.hoisted(() => ({
+  NOW: new Date('2026-07-25T10:00:00+03:00').getTime(),
+}))
+
+async function loadLive() {
+  vi.resetModules()
+  vi.doMock('../../../lib/useNow', () => ({ useNow: () => NOW }))
+  vi.doMock('../../../lib/site', () => ({ FEST_CANCELLED: false }))
+  const mod = await import('./ProgramLive')
+  return (events: ProgramEvent[]): string =>
+    renderToStaticMarkup(React.createElement(mod.ProgramLive, { events }))
+}
+
+afterEach(() => {
+  vi.doUnmock('../../../lib/useNow')
+  vi.doUnmock('../../../lib/site')
+})
 
 describe('интервал события в программе', () => {
   // ⚠️ БЫЛО: «11:00–10:00» — конец раньше начала, и человек это читал.
@@ -88,5 +108,73 @@ describe('строка «где» в программе', () => {
     ])
     expect(html).toContain('class="where"')
     expect(html).toContain('Стадион')
+  })
+})
+
+// ── Площадка события: одно правило (промт КАРМАНА #1036) ───────────────────
+//
+// ⚠️ Баннер «Далее» показывал СЫРОЕ поле `venue`, а список событий под ним —
+// нормализованную строку `venueLabelOf` (`lib/venues.ts`): то есть одно и то же
+// событие на одной странице называло своё место двумя способами. Площадка из
+// одних пробелов в баннере печаталась как «   », а место проведения (при пустой
+// площадке) не попадало вовсе — хотя в списке под баннером было видно «Парк».
+describe('баннер «Далее»: площадка по общему правилу', () => {
+  const NEXT: ProgramEvent = {
+    id: 10,
+    title: 'Концерт',
+    startDate: '2026-07-25T11:00:00+03:00',
+    venue: 'Стадион',
+  }
+
+  it('обычная площадка — как была', async () => {
+    const renderLive = await loadLive()
+    const html = renderLive([NEXT])
+    expect(html).toContain('Далее')
+    expect(html).toContain('Стадион')
+  })
+
+  it('площадка с пробелами по краям — обрезана, как в списке', async () => {
+    const renderLive = await loadLive()
+    const html = renderLive([{ ...NEXT, venue: '  Стадион  ' }])
+    expect(html).toContain('· Стадион')
+    expect(html).not.toContain('·   Стадион')
+  })
+
+  it('при пустой площадке берётся место проведения — как в списке', async () => {
+    const renderLive = await loadLive()
+    const html = renderLive([{ ...NEXT, venue: '', location: 'Парк' }])
+    expect(html).toContain('· Парк')
+  })
+})
+
+// ⚠️ Картинка события подбирается по ключевым словам из названия, описания и
+// места. Место берётся по общему правилу (`lib/venues.ts` → `venueLabelOf`),
+// и подбор не должен измениться: раньше он искал по сырым полям.
+describe('картинка события', () => {
+  it.each([
+    ['Город мастеров', '/decor/guides/crafts.webp'],
+    ['Этногород', '/decor/mari-ensemble.jpg'],
+    ['Карнавальное шествие', '/decor/oa-03.jpg'],
+    ['Концерт «Куштымаш»', '/decor/mari-ensemble.jpg'],
+    ['Ночная дискотека', '/decor/fireworks.jpg'],
+  ])('%s → %s', (title, src) => {
+    const html = render([
+      { id: 20, title, startDate: '2026-07-25T09:00:00+03:00', venue: 'Стадион' },
+    ])
+    expect(html).toContain(`src="${src}"`)
+  })
+
+  it('ничего не подошло — заставка программы', () => {
+    const html = render([
+      { id: 22, title: 'Что-то совсем другое', startDate: '2026-07-25T09:00:00+03:00' },
+    ])
+    expect(html).toContain('src="/decor/guides/program.webp"')
+  })
+
+  it('по месту события тоже подбирается', () => {
+    const html = render([
+      { id: 21, title: 'Событие', startDate: '2026-07-25T09:00:00+03:00', venue: 'Этнопарк' },
+    ])
+    expect(html).toContain('src="/decor/mari-ensemble.jpg"')
   })
 })

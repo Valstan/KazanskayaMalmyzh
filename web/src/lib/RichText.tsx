@@ -96,6 +96,23 @@ function renderInline(children: unknown, keyPrefix: string): React.ReactNode[] {
 // (version 3); version 2 держал их внутри fields. При population value —
 // объект медиа (id/url), в сырой БД — id.
 export function resolveUploadUrl(node: LexNode, mediaMap?: Record<string, string | undefined>): string | null {
+  const { rel, value } = uploadParts(node)
+  if (rel !== 'media' || value == null) return null
+  if (typeof value === 'object') {
+    const mediaObj = value as { id?: unknown; url?: string }
+    return mediaMap?.[String(mediaObj.id)] ?? mediaObj.url ?? null
+  }
+  return mediaMap?.[String(value)] ?? null
+}
+
+/**
+ * Сырые части узла `upload`: связь и значение.
+ *
+ * Payload 3 (version 3) держит `relationTo`/`value` на самом узле, version 2 —
+ * внутри `fields`. Обе формы понимаются одинаково: иначе картинка из старого
+ * материала просто не показалась бы.
+ */
+function uploadParts(node: LexNode): { rel: unknown; value: unknown } {
   let rel: unknown = node.relationTo
   let value: unknown = node.value
   const legacyFields = node.fields as { relationTo?: string; value?: string | number | null } | undefined
@@ -103,12 +120,55 @@ export function resolveUploadUrl(node: LexNode, mediaMap?: Record<string, string
     rel = legacyFields.relationTo
     value = legacyFields.value
   }
+  return { rel, value }
+}
+
+/**
+ * Идентификатор медиа узла `upload` — число или строка; null — не медиа.
+ *
+ * Отдельная функция, а не разбор внутри `resolveUploadUrl`: тем же правилом
+ * пользуется `lib/posts.ts`, чтобы узнать, какие снимки уже стоят В ТЕКСТЕ
+ * материала (промт КАРМАНА #1036: снимок не должен показываться второй раз в
+ * сетке под текстом).
+ */
+export function uploadMediaId(node: LexNode): number | string | null {
+  const { rel, value } = uploadParts(node)
   if (rel !== 'media' || value == null) return null
   if (typeof value === 'object') {
-    const mediaObj = value as { id?: unknown; url?: string }
-    return mediaMap?.[String(mediaObj.id)] ?? mediaObj.url ?? null
+    const id = (value as { id?: unknown }).id
+    return typeof id === 'number' || typeof id === 'string' ? id : null
   }
-  return mediaMap?.[String(value)] ?? null
+  return typeof value === 'number' || typeof value === 'string' ? value : null
+}
+
+/**
+ * Идентификаторы медиа, вставленных в текст материала (узлы `upload`).
+ *
+ * ⚠️ ЗАЧЕМ (промт КАРМАНА #1036, замер 03.12). Приёмник ВК раскладывает
+ * снимки МЕЖДУ АБЗАЦАЦАМИ текста и кладёт их в поле `gallery` одновременно.
+ * Правило сетки («в сетке — только то, чего ещё не было показано») перечисляло
+ * только шапку — про текст оно забыло, и снимок выходил на странице дважды.
+ *
+ * Обход дерева — вглубь: узел `upload` может лежать внутри абзаца (вложенный
+ * список, колонка), а не только на верхнем уровне.
+ */
+export function inlineMediaIds(data: unknown): string[] {
+  const root = (data as LexRoot)?.root
+  if (!root || !Array.isArray(root.children)) return []
+  const ids: string[] = []
+  const walk = (nodes: unknown): void => {
+    if (!Array.isArray(nodes)) return
+    for (const node of nodes as LexNode[]) {
+      if (!node || typeof node !== 'object') continue
+      if (node.type === 'upload') {
+        const id = uploadMediaId(node)
+        if (id !== null) ids.push(String(id))
+      }
+      walk(node.children)
+    }
+  }
+  walk(root.children)
+  return ids
 }
 
 export function RichText({ data, mediaMap }: { data: unknown; mediaMap?: Record<string, string | undefined> }) {

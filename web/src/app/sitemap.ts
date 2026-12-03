@@ -18,7 +18,7 @@ const reason = (error: unknown): string => (error instanceof Error ? error.messa
 /** max updatedAt опубликованной коллекции. БД недоступна — null, а не ложь. */
 const maxUpdatedAt = async (
   payload: Payload,
-  collection: 'events' | 'posts',
+  collection: 'events' | 'posts' | 'gallery',
 ): Promise<Date | null> => {
   try {
     const res = await payload.find({
@@ -74,15 +74,19 @@ const mapUpdatedAt = async (payload: Payload): Promise<Date | null> => {
 const collectDates = async (): Promise<SitemapDates> => {
   try {
     const payload = await getPayload({ config })
-    const [events, posts, map] = await Promise.all([
+    const [events, posts, map, gallery] = await Promise.all([
       maxUpdatedAt(payload, 'events'),
       maxUpdatedAt(payload, 'posts'),
       mapUpdatedAt(payload),
+      // /gallery читает альбомы из базы — без этой даты правка альбома меняла
+      // страницу, а lastmod молчал (промт КАРМАНА #1036; та же болезнь, что
+      // чинили для карты в #832).
+      maxUpdatedAt(payload, 'gallery'),
     ])
-    return { events, posts, map }
+    return { events, posts, map, gallery }
   } catch (error) {
     console.warn('[sitemap] база недоступна — карта сайта без дат:', reason(error))
-    return { events: null, posts: null, map: null }
+    return { events: null, posts: null, map: null, gallery: null }
   }
 }
 

@@ -5,16 +5,20 @@
 // нет в vitest-конфиге, то есть модуль нельзя было проверить без БД. Теперь
 // чтение published живёт в `lib/published.ts` (один хелпер на все публичные
 // страницы), а `posts.ts` берёт только чистые функции — и проверяется без БД.
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import {
   POSTS_PER_PAGE,
   postAddress,
+  postDate,
   postGalleryPhotos,
   postIdFromAddress,
   RUBRIC_LABEL,
   toCard,
 } from './posts'
+import { RichText } from './RichText'
 import type { Post } from '../payload-types'
 
 const post = (over: Partial<Post> = {}): Post =>
@@ -175,5 +179,135 @@ describe('фотографии материала', () => {
       gallery: [media(5), media(6)],
     })
     expect(photos.map((m) => m.id)).toEqual([6])
+  })
+})
+
+// ── Фотографии материала: снимок из текста не показывается в сетке ───────────
+//
+// ⚠️ ЗАЧЕМ (промт КАРМАНА #1036, замер 03.12). Приёмник ВК раскладывает
+// переложенные снимки МЕЖДУ АБЗАЦАМИ текста (`lib/ingest.ts` → `buildContent`:
+// «картинки не копятся в хвосте, а расставляются между абзацами равномерно»)
+// и одновременно кладёт их в поле `gallery` (`buildPostData`: `gallery: mediaIds`).
+//
+// Правило сетки (разбор #905) перечисляло только ШАПКУ («в сетке — только те
+// снимки, которых ещё не было шапкой») — то есть про текст оно забыло. Итог:
+// снимок, уже стоящий в тексте, попадал в сетку ВТОРЫМ разом.
+//
+// Замер (рендер страницы материала, 03.12): 4 картинки на 3 фотографии —
+// `/media/one.jpg` и `/media/two.jpg` по два раза на одной странице.
+describe('фотографии материала: сетка не повторяет текст', () => {
+  const media = (id: number) => ({ id, url: `/api/media/file/${id}.jpg` }) as never
+
+  /** Текст с узлами `upload` (v3: relationTo/value на узле) — как кладёт приёмник. */
+  const contentWith = (ids: number[]) => ({
+    root: {
+      type: 'root',
+      children: ids.map((id) => ({
+        type: 'upload',
+        version: 3,
+        format: '',
+        id: 'abc',
+        fields: {},
+        relationTo: 'media',
+        value: id,
+      })),
+    },
+  })
+
+  it('снимок, уже стоящий в тексте, в сетку не попадает', () => {
+    const photos = postGalleryPhotos({
+      cover: media(5),
+      gallery: [media(5), media(6), media(7)],
+      content: contentWith([6, 7]),
+    })
+    expect(photos.map((m) => m.id)).toEqual([])
+  })
+
+  it('снимок, которого в тексте нет, в сетке остаётся', () => {
+    const photos = postGalleryPhotos({
+      cover: media(5),
+      gallery: [media(5), media(6), media(7)],
+      content: contentWith([6]),
+    })
+    expect(photos.map((m) => m.id)).toEqual([7])
+  })
+
+  it('старый узел upload (связь в fields) — тоже узнаётся', () => {
+    const photos = postGalleryPhotos({
+      cover: media(5),
+      gallery: [media(5), media(6)],
+      content: {
+        root: {
+          type: 'root',
+          children: [{ type: 'upload', fields: { relationTo: 'media', value: 6 } }],
+        },
+      },
+    })
+    expect(photos.map((m) => m.id)).toEqual([])
+  })
+
+  // ⚠️ ГЛАВНАЯ ПРОВЕРКА — на ВИДИМОМ выводе. Раньше дефект жил там, где человек
+  // его читает, и не был пойман: страницу материала не рендерил никто.
+  it('на странице каждый снимок показан ОДИН раз', () => {
+    const cover = { id: 5, url: '/media/cover.jpg' } as never
+    const gallery = [
+      { id: 5, url: '/media/cover.jpg' },
+      { id: 6, url: '/media/one.jpg' },
+      { id: 7, url: '/media/two.jpg' },
+    ] as never
+    const content = {
+      root: {
+        type: 'root',
+        children: [
+          { type: 'paragraph', children: [{ text: 'Первый абзац.' }] },
+          { type: 'upload', version: 3, fields: {}, relationTo: 'media', value: 6 },
+          { type: 'paragraph', children: [{ text: 'Второй абзац.' }] },
+          { type: 'upload', version: 3, fields: {}, relationTo: 'media', value: 7 },
+        ],
+      },
+    }
+
+    const photos = postGalleryPhotos({ cover, gallery, content })
+    const inline = renderToStaticMarkup(
+      React.createElement(RichText, { data: content, mediaMap: { '5': '/media/cover.jpg', '6': '/media/one.jpg', '7': '/media/two.jpg' } }),
+    )
+    const grid = renderToStaticMarkup(
+      React.createElement(
+        'div',
+        null,
+        photos.map((m) => React.createElement('img', { key: m.id, src: m.url, alt: '' })),
+      ),
+    )
+
+    const urls = [...inline.matchAll(/<img[^>]*src="([^"]+)"/g), ...grid.matchAll(/<img[^>]*src="([^"]+)"/g)].map(
+      (m) => m[1],
+    )
+    // Каждая фотография — ровно один раз на странице.
+    expect(urls.sort()).toEqual(['/media/one.jpg', '/media/two.jpg'])
+  })
+})
+
+// ── Дата материала: одно правило на ленту и страницу ─────────────────────────
+//
+// ⚠️ Правило «своя дата, иначе дата публикации» было написано дважды: в ленте
+// (`toCard`) и на странице материала. Расхождение выглядело бы как «в ленте
+// одна дата, на странице другая» — а это ровно тот случай, где правило
+// написано дважды и разъезжается при первой же правке.
+describe('дата материала', () => {
+  it('своя дата — приоритетна', () => {
+    expect(postDate({ date: '2026-07-01', publishedAt: '2026-07-02' })).toBe('2026-07-01')
+  })
+
+  it('без своей даты — дата публикации', () => {
+    expect(postDate({ date: null, publishedAt: '2026-07-02' })).toBe('2026-07-02')
+  })
+
+  it('нет ни той, ни другой — даты нет', () => {
+    expect(postDate({ date: null, publishedAt: null })).toBeNull()
+    expect(postDate({})).toBeNull()
+  })
+
+  it('лента берёт ту же дату, что и страница материала', () => {
+    expect(toCard(post({ date: null })).date).toBe(postDate(post({ date: null })))
   })
 })

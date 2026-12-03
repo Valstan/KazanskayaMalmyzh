@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation'
 
 import { Hero } from '../../_components/Hero'
 import { RichText } from '../../../../lib/RichText'
-import { findPostBySlug, mediaMapOf, postAddress, postGalleryPhotos, RUBRIC_LABEL } from '../../../../lib/posts'
+import { findPostBySlug, mediaMapOf, postAddress, postDate, postGalleryPhotos, RUBRIC_LABEL } from '../../../../lib/posts'
 import { formatMoscowDate } from '../../../../lib/datetime'
 import type { Media } from '../../../../payload-types'
 
@@ -52,11 +52,12 @@ export default async function PostPage({ params }: Args) {
   const post = await findPostBySlug(slug)
   if (!post) notFound()
 
-  const date = post.date ?? post.publishedAt ?? null
+  const date = postDate(post)
   const cover = post.cover && typeof post.cover === 'object' ? (post.cover as Media) : null
-  // Сетка — снимки БЕЗ обложки: обложка уже показана шапкой материала, а в
-  // поле `gallery` она лежит среди остальных (её кладёт туда приёмник), так
-  // что без этого правила одна и та же фотография выходила на странице дважды.
+  // Сетка — снимки, которых ещё НЕ было показано: ни шапкой (обложка), ни
+  // текстом (приёмник раскладывает снимки между абзацами). Правило одно — в
+  // `lib/posts.ts` → `postGalleryPhotos`; раньше оно перечисляло только шапку,
+  // и снимок из текста выходил на странице дважды (промт КАРМАНА #1036).
   const gallery = postGalleryPhotos(post)
   const sourceUrl = post.source?.sourceUrl ?? null
 

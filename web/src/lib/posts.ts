@@ -1,6 +1,7 @@
 import type { Media, Post } from '../payload-types'
 
 import { findPublished } from './published'
+import { inlineMediaIds } from './RichText'
 
 // Доступ к новостям для страниц /news и главной. Читает только опубликованное;
 // на пустой БД (CI, dev без базы) возвращает пусто, а не падает — страницы
@@ -71,27 +72,34 @@ export const postIdFromAddress = (address: string): number | null => {
 }
 
 /**
- * Фотографии материала для сетки на странице — БЕЗ обложки.
+ * Фотографии материала для сетки на странице — БЕЗ обложки и БЕЗ снимков,
+ * уже стоящих в тексте.
  *
  * ⚠️ ПОЧЕМУ (промт КАРМАНА #905, замер 02.12). Приёмник ВК кладёт в поле
  * `gallery` все переложенные фото, ПЕРВОЕ из которых — обложка
  * (`lib/ingest.ts` → `buildPostData`: `cover: mediaIds[0]`, `gallery: mediaIds`).
  * Страница материала показывала обложку отдельно (шапкой) и потом — всю
- * галерею целиком: то есть одна и та же фотография выходила на странице
- * дважды.
+ * галерею целиком: то есть одна и та же фотография выходила на публичной
+ * странице дважды.
  *
- * Правило: в сетке — только те снимки, которых ещё не было шапкой. Ни одна
- * фотография с публичной страницы не исчезает: обложка остаётся обложкой,
- * остальные — в сетке. Обратная сторона прежнего условия (`gallery.length > 1`
- * по всей галерее) тоже ушла: материал с ОДНИМ снимком и без обложки этот
- * снимок вообще не показывал — он лежал в поле, а сетка не рисовалась.
+ * ⚠️ ПРО ТЕКСТ (промт КАРМАНА #1036, замер 03.12). Правило #905 перечисляло
+ * только ШАПКУ — а приёмник ещё и раскладывает снимки МЕЖДУ АБЗАЦАМИ текста
+ * (`buildContent`: «картинки не копятся в хвосте, а расставляются между
+ * абзацами равномерно») и кладёт их в то же поле `gallery`. То есть снимок,
+ * уже стоящий в тексте, попадал в сетку ВТОРЫМ разом.
  *
- * ⚠️ Правило прежнее (красный прогон против него — в `posts.test.ts`): сетка
- * показывала ВСЮ галерею целиком.
+ * Замер (рендер страницы материала): 4 картинки на 3 фотографии — снимок из
+ * текста и тот же снимок в сетке.
+ *
+ * Правило прежнее, только перечислено полностью: **в сетке — то, чего ещё
+ * не было показано**. Ни одна фотография с публичной страницы не исчезает:
+ * обложка остаётся обложкой, снимки из текста — в тексте, а сетка достаётся
+ * тем, что в текст не попало (например, добавленное руками в админке).
  */
 export const postGalleryPhotos = (post: {
   cover?: unknown
   gallery?: unknown
+  content?: unknown
 }): Media[] => {
   const gallery = Array.isArray(post.gallery)
     ? post.gallery.filter((m): m is Media => !!m && typeof m === 'object')
@@ -104,15 +112,32 @@ export const postGalleryPhotos = (post: {
       : typeof post.cover === 'number'
         ? post.cover
         : undefined
-  if (coverId === undefined) return gallery
-  return gallery.filter((m) => m.id !== coverId)
+  // Снимки, уже вставленные в текст, — второго раза в сетке им не место.
+  const inText = new Set(inlineMediaIds(post.content))
+  return gallery.filter((m) => {
+    if (coverId !== undefined && m.id === coverId) return false
+    return !inText.has(String(m.id))
+  })
 }
+
+/**
+ * Дата материала: своя (`date`), а без неё — дата публикации.
+ *
+ * ⚠️ Правило было написано дважды: в ленте (`toCard`) и на странице материала.
+ * Расхождение выглядело бы как «в ленте одна дата, на странице другая» — а
+ * это ровно тот случай, где правило, написанное дважды, разъезжается при
+ * первой же правке (промт КАРМАНА #1036).
+ */
+export const postDate = (post: {
+  date?: string | null
+  publishedAt?: string | null
+}): string | null => post.date ?? post.publishedAt ?? null
 
 export const toCard = (post: Post): PostCard => ({
   id: post.id,
   slug: postAddress(post),
   title: post.title,
-  date: post.date ?? post.publishedAt ?? null,
+  date: postDate(post),
   rubric: post.rubric ?? null,
   summary: excerpt(post),
   coverUrl: mediaUrl(post.cover),
