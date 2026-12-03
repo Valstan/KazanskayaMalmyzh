@@ -54,3 +54,24 @@ export const formatTimeRange = (startMs: number, endMs: number | null): string =
   endMs === null
     ? formatMoscowTime(new Date(startMs))
     : `${formatMoscowTime(new Date(startMs))}–${formatMoscowTime(new Date(endMs))}`
+
+/**
+ * Окончание события — только если конец ПОЗЖЕ начала.
+ *
+ * ⚠️ ПОЧЕМУ ПРАВИЛО (замер 03.12, промт КАРМАНА #935). В админке поле
+ * `endDate` не проверяется против `startDate` (в `collections/Events.ts` у него
+ * нет `validate`), и редактор может сохранить конец раньше начала. Тогда
+ * интервал печатался как «11:00–10:00» — на программе и на карте, — а в
+ * JSON-LD у события оказывался `endDate` раньше `startDate` (такую разметку
+ * поисковик не считает корректной).
+ *
+ * Правило ОДНО на три места (программа, карта, разметка): конец раньше
+ * начала — это не окончание, а его отсутствие. Событие показывается как
+ * точечное («11:00»), и в разметке у него остаётся только `startDate`.
+ *
+ * Для корректных данных (конец позже начала) вывод прежний — побайтно.
+ */
+export const eventEndMs = (startMs: number | null, endMs: number | null): number | null => {
+  if (startMs === null || endMs === null) return null
+  return endMs < startMs ? null : endMs
+}

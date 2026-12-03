@@ -2,7 +2,7 @@
 
 import React, { useMemo } from 'react'
 
-import { formatMoscowTime, formatTimeRange, parseDateMs } from '../../../lib/datetime'
+import { eventEndMs, formatMoscowTime, formatTimeRange, parseDateMs } from '../../../lib/datetime'
 
 import { useNow } from '../../../lib/useNow'
 
@@ -72,7 +72,11 @@ export function ProgramLive({ events }: { events: ProgramEvent[] }) {
     for (const e of events) {
       const start = parseDateMs(e.startDate)
       if (start === null) continue
-      const end = parseDateMs(e.endDate) ?? start + DEFAULT_DURATION_MS
+      // Окончание — по общему правилу (`lib/datetime.ts` → `eventEndMs`): конец
+      // раньше начала — это не окончание, а его отсутствие (иначе событие
+      // никогда не было бы «идёт сейчас»). То же правило — в группировке
+      // афиши на карте и в разметке.
+      const end = eventEndMs(start, parseDateMs(e.endDate)) ?? start + DEFAULT_DURATION_MS
       if (start <= now && now <= end) {
         map.set(e.id, 'live')
       } else if (start > now) {

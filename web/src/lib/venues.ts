@@ -2,7 +2,7 @@
 // пиктограммы по названию площадки (спека редизайна design/inbox/19июля2026,
 // §3 «Пиктограммы площадок» — восемь знаков).
 
-import { formatTimeRange, parseDateMs } from './datetime'
+import { eventEndMs, formatTimeRange, parseDateMs } from './datetime'
 
 export type VenueItem = {
   title: string
@@ -146,7 +146,10 @@ export function groupByVenue(events: VenueEvent[]): VenueGroup[] {
     if (!name) continue
     const start = parseDateMs(e.startDate)
     if (start === null) continue
-    const end = parseDateMs(e.endDate)
+    // Окончание — по общему правилу (`lib/datetime.ts` → `eventEndMs`): конец
+    // раньше начала — это не окончание, а его отсутствие. Иначе интервал
+    // печатался как «11:00–10:00» (замер 03.12).
+    const end = eventEndMs(start, parseDateMs(e.endDate))
     const time = formatTimeRange(start, end)
     if (!groups.has(name)) groups.set(name, { name, icon: venueIconFor(name), items: [] })
     groups.get(name)!.items.push({ time, title: e.title, start, end })
