@@ -1,5 +1,6 @@
-import type { Payload } from 'payload'
+import type { Payload, Where } from 'payload'
 
+import { ESA_SUB_FIELD } from '../fields/esaSub'
 import { FACT_SOURCE_SELF, isFactKey, validateFactValue, type FactKey } from './facts'
 
 // ── Профиль жителя: чтение и запись фактов ───────────────────────────────────
@@ -31,15 +32,18 @@ export type FactWriteResult =
  * на пару (`esaSub`, `factKey`) — в отличие от `visitors.esaSub`, где
  * `unique: true` стоит. Два параллельных POST'а одного и того же факта
  * (двойной клик, повтор запроса) находят запись по очереди и оба создают
- * свою: получается две строки на один вопрос, и в профиле факт показывается
- * дважды.
+ * свою: получается две строки на один вопрос.
  *
  * Поэтому код не полагается на уникальность, которой нет: при чтении дубли
- * сворачиваются (свежайшая строка побеждает), а при записи лишние строки
- * удаляются — после любой успешной записи в базе снова одна строка на факт.
+ * сворачиваются (свежайшая строка побеждает), а при записи записи одного
+ * вопроса идут ПО ОЧЕРЕДИ (см. `withFactWriteLock` ниже) — то есть в базе
+ * после записи снова одна строка на факт.
+ *
  * Ограничение на уровне БД — отдельный вопрос: это миграция, то есть изменение
  * схемы прод-БД, а оно делается по слову владельца (пункт в
- * `PENDING_FOLLOWUPS.md`).
+ * `PENDING_FOLLOWUPS.md`). Очередь в процессе закрывает гонку на нашем
+ * (однопроцессном) сервере; несколько инстансов сервера потребовали бы
+ * уникального индекса.
  */
 export const collapseFacts = (rows: VisitorFactRow[]): VisitorFactRow[] => {
   const byKey = new Map<string, VisitorFactRow>()
@@ -53,6 +57,98 @@ export const collapseFacts = (rows: VisitorFactRow[]): VisitorFactRow[] => {
     if ((row.updatedAt ?? '') > (prev.updatedAt ?? '')) byKey.set(row.factKey, row)
   }
   return [...byKey.values()]
+}
+
+/**
+ * Отбор строк фактов — ОДНО место.
+ *
+ * ⚠️ БЫЛО ДВЕ КОПИИ (промт КАРМАНА #1188). «Чьи факты» было написано дважды:
+ * в `upsertFact` (своим `where` с `esaSub` И `factKey`) и в `findFactRows`
+ * (своим `where` с одним `esaSub`). Правило, написанное дважды, разъезжается
+ * при первой же правке: достаточно поменять имя поля `esaSub` в одном месте —
+ * и запись факта начнёт искать строки по другому полю, то есть молча перестанет
+ * находить свою запись (а человек увидит «факт сохранён», а в базе будет
+ * новая строка рядом со старой).
+ *
+ * Теперь отбор один — здесь, а потребители берут его.
+ */
+const factRowsWhere = (esaSub: string, factKey?: FactKey): Where => {
+  const own = { [ESA_SUB_FIELD]: { equals: esaSub } }
+  if (!factKey) return own
+  return { and: [own, { factKey: { equals: factKey } }] }
+}
+
+/**
+ * Строки фактов — по жителю и (необязательно) по вопросу.
+ *
+ * Предел и сортировка — как были: для всех фактов сортировка по вопросу, для
+ * одного вопроса — без неё (порядок строк решает только то, какая из них будет
+ * обновлена, а выход один и тот же).
+ */
+const findFactRows = async (
+  payload: Payload,
+  esaSub: string,
+  factKey?: FactKey,
+): Promise<VisitorFactRow[]> => {
+  const found = await payload.find({
+    collection: 'visitor-facts',
+    where: factRowsWhere(esaSub, factKey),
+    // Не одна строка: поймать дубли, оставшиеся от гонки, и свести их к одной.
+    limit: factKey ? 50 : 200,
+    ...(factKey ? {} : { sort: 'factKey' }),
+    overrideAccess: true,
+  })
+  return found.docs as VisitorFactRow[]
+}
+
+/**
+ * Очередь записи одного факта.
+ *
+ * ⚠️ ЗАЧЕМ (промт КАРМАНА #1188, замер 04.12 на живой БД). Две параллельные
+ * записи одного и того же вопроса (двойной клик по «Сохранить», повтор
+ * запроса) обе не находят строку и обе создают свою — то есть в базе
+ * остаются ДВЕ строки на один вопрос. Замерено на живой БД:
+ * `Promise.all([upsertFact(...), upsertFact(...)])` → оба запроса выполнены
+ * (fulfilled), в таблице `visitor-facts` — две строки с одним и тем же
+ * (`esaSub`, `factKey`).
+ *
+ * Читающий путь дубли сворачивает (`collapseFacts`), то есть человек видит один
+ * факт, — но мусор в базе остаётся: он виден в админке, и он не даст потом
+ * поставить уникальный индекс на пару (миграция сломается на существующих
+ * дублях).
+ *
+ * Очередь в процессе — единственный способ закрыть гонку БЕЗ миграции схемы
+ * (уникальный индекс = слово владельца, см. `PENDING_FOLLOWUPS.md`): второй
+ * запрос ждёт первый, находит его строку и ОБНОВЛЯЕТ её, а не создаёт вторую.
+ *
+ * Граница честно названа: очередь живёт в процессе, то есть на одном
+ * инстансе сервера (наш бокс — один процесс Next). Несколько инстансов
+ * потребовали бы уникального индекса в БД.
+ */
+const factWriteTails = new Map<string, Promise<void>>()
+
+/**
+ * Выполнить `run` так, чтобы для того же ключа оно шло ПО ОЧЕРЕДИ.
+ *
+ * Ключ снимается, когда очередь опустела, — иначе карта росла бы вечно.
+ */
+const withFactWriteLock = async <T>(lockKey: string, run: () => Promise<T>): Promise<T> => {
+  const previous = factWriteTails.get(lockKey)
+  // `previous` всегда разрешён (ошибка прошлой записи не должна останавливать
+  // следующую), но `run` на всякий случай вызывается и при отказе.
+  const result = previous ? previous.then(run, run) : run()
+  const tail = result.then(
+    () => undefined,
+    () => undefined,
+  )
+  factWriteTails.set(lockKey, tail)
+  try {
+    return await result
+  } finally {
+    // Снимает ключ только последний в очереди: если за нами уже встал
+    // следующий, ключ нужен ему.
+    if (factWriteTails.get(lockKey) === tail) factWriteTails.delete(lockKey)
+  }
 }
 
 /**
@@ -72,65 +168,50 @@ export const upsertFact = async (
   if (!isFactKey(input.key)) return { ok: false, error: 'неизвестный вопрос' }
   const checked = validateFactValue(input.key, input.value)
   if (!checked.ok) return { ok: false, error: checked.error }
+  // Ключ — уже проверенный вопрос из закрытого набора (`FactKey`).
+  const key: FactKey = input.key
 
-  const existing = await payload.find({
-    collection: 'visitor-facts',
-    where: {
-      and: [{ esaSub: { equals: esaSub } }, { factKey: { equals: input.key } }],
-    },
-    // Не одна строка: поймать дубли, оставшиеся от гонки, и свести их к одной.
-    limit: 50,
-    overrideAccess: true,
-  })
+  // Запись одного вопроса — по очереди (см. `withFactWriteLock`): иначе две
+  // параллельные записи создают две строки на один факт.
+  return withFactWriteLock(`${esaSub}::${key}`, async () => {
+    const rows = await findFactRows(payload, esaSub, key)
 
-  const data = {
-    value: checked.value,
-    source: FACT_SOURCE_SELF,
-    verifiedAt: null,
-  }
+    const data = {
+      value: checked.value,
+      source: FACT_SOURCE_SELF,
+      verifiedAt: null,
+    }
 
-  const rows = existing.docs as VisitorFactRow[]
-  if (rows.length > 0) {
-    const [main, ...dups] = rows
-    await payload.update({
-      collection: 'visitor-facts',
-      id: main.id,
-      data,
-      overrideAccess: true,
-    })
-    // Дубли, оставшиеся от гонки, убираем: один факт — одна строка.
-    for (const dup of dups) {
-      await payload.delete({
+    if (rows.length > 0) {
+      const [main, ...dups] = rows
+      await payload.update({
         collection: 'visitor-facts',
-        id: dup.id,
+        id: main.id,
+        data,
+        overrideAccess: true,
+      })
+      // Дубли, оставшиеся от гонки, убираем: один факт — одна строка.
+      for (const dup of dups) {
+        await payload.delete({
+          collection: 'visitor-facts',
+          id: dup.id,
+          overrideAccess: true,
+        })
+      }
+    } else {
+      await payload.create({
+        collection: 'visitor-facts',
+        data: {
+          esaSub,
+          factKey: key,
+          ...data,
+        },
         overrideAccess: true,
       })
     }
-  } else {
-    await payload.create({
-      collection: 'visitor-facts',
-      data: {
-        esaSub,
-        factKey: input.key,
-        ...data,
-      },
-      overrideAccess: true,
-    })
-  }
 
-  return { ok: true, key: input.key, value: checked.value }
-}
-
-/** Все строки фактов жителя — по `sub`, без свёртки (см. `collapseFacts`). */
-const findFactRows = async (payload: Payload, esaSub: string): Promise<VisitorFactRow[]> => {
-  const found = await payload.find({
-    collection: 'visitor-facts',
-    where: { esaSub: { equals: esaSub } },
-    limit: 200,
-    sort: 'factKey',
-    overrideAccess: true,
+    return { ok: true, key, value: checked.value }
   })
-  return found.docs as VisitorFactRow[]
 }
 
 /** Все факты жителя — по `sub`, без чужих. Дубли одного вопроса — одна строка. */

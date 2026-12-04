@@ -2,8 +2,8 @@ import Link from 'next/link'
 import React from 'react'
 
 import { type PostCard } from '../../../lib/posts'
-import { formatMoscowDate } from '../../../lib/datetime'
 
+import { PostDate } from './PostDate'
 import { RubricBadge } from './RubricBadge'
 
 // Карточки новостей: лента /news и блок «Новости» на главной.
@@ -21,7 +21,10 @@ export function PostCardList({ posts, heading = 'h2' }: { posts: PostCard[]; hea
           ) : null}
           <div className="post-card__body">
             <p className="post-card__meta">
-              {p.date ? <time dateTime={p.date}>{formatMoscowDate(new Date(p.date))}</time> : null}
+              {/* Дата материала — общий компонент (`_components/PostDate.tsx`):
+                  правило показа и разметка — одни и те же, что и на странице
+                  материала (промт КАРМАНА #1188). */}
+              <PostDate date={p.date} />
               {/* Бейдж рубрики — общий компонент (`_components/RubricBadge.tsx`):
                   правило показа и разметка — одни и те же, что и на странице
                   материала (промт КАРМАНА #1173). */}

@@ -3,10 +3,10 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
 import { Hero } from '../../_components/Hero'
+import { PostDate } from '../../_components/PostDate'
 import { RubricBadge } from '../../_components/RubricBadge'
 import { RichText } from '../../../../lib/RichText'
 import { findPostBySlug, mediaMapOf, postAddress, postDate, postGalleryPhotos } from '../../../../lib/posts'
-import { formatMoscowDate } from '../../../../lib/datetime'
 import type { Media } from '../../../../payload-types'
 
 export const dynamic = 'force-dynamic'
@@ -66,7 +66,10 @@ export default async function PostPage({ params }: Args) {
     <main className="page page--inner page--news page--post">
       <Hero image="malmyzh-lavka" kicker="Новости" title={post.title} decor="chronicle">
         <p className="post__meta">
-          {date ? <time dateTime={date}>{formatMoscowDate(new Date(date))}</time> : null}
+          {/* Дата материала — общий компонент (`_components/PostDate.tsx`): правило
+              показа и разметка — одни и те же, что и в ленте (промт КАРМАНА
+              #1188). */}
+          <PostDate date={date} />
           {/* Бейдж рубрики — общий компонент (`_components/RubricBadge.tsx`):
               то же правило показа и та же разметка, что и в ленте
               (промт КАРМАНА #1173). */}

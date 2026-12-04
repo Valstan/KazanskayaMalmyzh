@@ -4,6 +4,7 @@ import {
   collapseFacts,
   deleteProfileOutcome,
   touchVisitor,
+  upsertFact,
   type VisitorFactRow,
   type VisitorRow,
   type VisitorStore,
@@ -11,8 +12,16 @@ import {
 
 // Факт жителя — одна строка. В БД этого не гарантирует ничто: у
 // `visitor-facts` нет уникального ограничения на пару (`esaSub`, `factKey`),
-// поэтому параллельные записи одного вопроса оставляют дубли. Код обязан
-// вести себя так, чтобы дубль не дошёл до человека.
+// поэтому параллельные записи одного вопроса оставили бы дубли. Код обязан
+// вести себя так, чтобы дубль не дошёл до человека — и не остался в баке.
+//
+// ⚠️ ГОНКА (промт КАРМАНА #1188, замер 04.12 на живой БД). Две параллельные
+// записи одного и того же вопроса (двойной клик по «Сохранить», повтор
+// запроса) обе не находили строку и обе создавали свою: в таблице
+// `visitor-facts` оставалось ДВЕ строки на один факт. Читающий путь дубли
+// сворачивает (человек видит один факт), но мусор в базе остаётся: он виден в
+// админке и не даст потом поставить уникальный индекс на пару. Теперь записи
+// одного вопроса идут по очереди (`withFactWriteLock`).
 
 const row = (id: number, factKey: string, updatedAt?: string): VisitorFactRow => ({
   id,
@@ -66,6 +75,118 @@ describe('collapseFacts — один факт, одна строка', () => {
     const collapsed = collapseFacts(rows)
     expect(collapsed).toHaveLength(2)
     expect(collapsed.map((r) => r.factKey).sort()).toEqual(['benefit_category', 'children_count'])
+  })
+})
+
+// ── Гонка записи одного факта ───────────────────────────────────────────────
+//
+// Минимум от payload, который нужен записи факта: так гонку можно повторить
+// без БД — ровно как `touchVisitor` проверяется своей заглушкой.
+
+type StoredFact = {
+  id: number
+  esaSub: string
+  factKey: string
+  value: string
+  source?: string | null
+  verifiedAt?: string | null
+}
+
+const fakeFactsStore = () => {
+  const rows: StoredFact[] = []
+  const calls = { find: 0, create: 0, update: 0, delete: 0 }
+  const store = {
+    find: async (args: { where?: unknown }) => {
+      calls.find += 1
+      // Отбор здесь не разбираем — важна гонка, а не синтаксис `where`.
+      void args
+      return { docs: rows.map((r) => ({ ...r })) }
+    },
+    create: async (args: { data: StoredFact }) => {
+      calls.create += 1
+      const row: StoredFact = { ...args.data, id: rows.length + 1 }
+      rows.push(row)
+      return { id: row.id }
+    },
+    update: async (args: { id: number; data: Partial<StoredFact> }) => {
+      calls.update += 1
+      const row = rows.find((r) => r.id === args.id)
+      if (row) Object.assign(row, args.data)
+      return { id: args.id }
+    },
+    delete: async (args: { id: number }) => {
+      calls.delete += 1
+      const at = rows.findIndex((r) => r.id === args.id)
+      if (at >= 0) rows.splice(at, 1)
+      return { id: args.id }
+    },
+  }
+  return { store, rows, calls }
+}
+
+describe('upsertFact — гонка двух записей одного вопроса', () => {
+  it('две параллельные записи оставляют одну строку', async () => {
+    const { store, rows, calls } = fakeFactsStore()
+
+    const results = await Promise.all([
+      upsertFact(store as never, 'sub-1', { key: 'children_count', value: 3 }),
+      upsertFact(store as never, 'sub-1', { key: 'children_count', value: 3 }),
+    ])
+
+    expect(results.every((r) => r.ok)).toBe(true)
+    // Главное: в базе одна строка на вопрос, а не две.
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.value).toBe('3')
+    // Вторая запись не создаёт вторую строку, а обновляет первую.
+    expect(calls.create).toBe(1)
+    expect(calls.update).toBe(1)
+  })
+
+  it('разные вопросы не мешают друг другу', async () => {
+    const { store, rows } = fakeFactsStore()
+
+    await Promise.all([
+      upsertFact(store as never, 'sub-1', { key: 'children_count', value: 3 }),
+      upsertFact(store as never, 'sub-1', { key: 'benefit_category', value: 'veteran' }),
+    ])
+
+    expect(rows).toHaveLength(2)
+    expect(rows.map((r) => r.factKey).sort()).toEqual(['benefit_category', 'children_count'])
+  })
+
+  it('очередь не оставляет записей за собой: следующая пара идёт снова свободно', async () => {
+    const { store, rows } = fakeFactsStore()
+
+    await Promise.all([
+      upsertFact(store as never, 'sub-1', { key: 'children_count', value: 3 }),
+      upsertFact(store as never, 'sub-1', { key: 'children_count', value: 4 }),
+    ])
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.value).toBe('4')
+
+    // Третья запись после очереди — тоже одна строка (то есть очередь снята).
+    await upsertFact(store as never, 'sub-1', { key: 'children_count', value: 5 })
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.value).toBe('5')
+  })
+
+  it('отказ записи не оставляет очередь заблокированной', async () => {
+    const { store, rows, calls } = fakeFactsStore()
+    const broken = {
+      ...store,
+      create: async () => {
+        throw new Error('база упала')
+      },
+    }
+
+    await expect(upsertFact(broken as never, 'sub-1', { key: 'children_count', value: 3 })).rejects.toThrow(
+      'база упала',
+    )
+
+    // Следующая запись проходит (очередь не залипла на отказе).
+    await upsertFact(store as never, 'sub-1', { key: 'children_count', value: 3 })
+    expect(rows).toHaveLength(1)
+    expect(calls.create).toBe(1)
   })
 })
 

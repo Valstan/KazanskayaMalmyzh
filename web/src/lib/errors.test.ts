@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 import { errorAsIs, errorOrText, errorReason } from './errors'
-import { sourceFiles } from './testSupport'
+import { sourceFiles, withoutComments } from './testSupport'
 
 // Причина отказа — ОДНО правило на проект (промт КАРМАНА #1111).
 //
@@ -54,12 +54,46 @@ describe('сторож: причина отказа — один модуль', 
     const allowed = resolve(SRC_ROOT, 'lib/errors.ts')
     const offenders = sourceFiles(SRC_ROOT)
       .filter((file) => file !== allowed)
-      .filter((file) =>
-        readFileSync(file, 'utf8')
-          .split(/\r?\n/)
-          .some((line) => /instanceof\s+Error\s*\?/.test(line)),
-      )
+      .filter((file) => checksErrorClass(readFileSync(file, 'utf8')))
       .map((file) => relative(SRC_ROOT, file))
     expect(offenders).toEqual([])
+  })
+})
+
+// ── Что считается «своей копией правила» ───────────────────────────────────
+//
+// ⚠️ БЫЛА ОДНА СИНТАКСИЧЕСКАЯ ФОРМА (промт КАРМАНА #1188). Сторож искал
+// `instanceof Error ?` — то есть ровно тернарную запись. Копия правила,
+// написанная иначе, проходила сторож молча:
+//
+//   • `if (e instanceof Error) return e.message`;
+//   • `error instanceof Error && error.message`;
+//   • `const message = error instanceof Error ? error.message : String(error)`
+//     в форме, где тернарника стоит после других выражений.
+//
+// То есть сторож проверял не свойство («здесь решают, ошибка это или нет»), а
+// одно написание тернарника. Проверка теперь — по факту: где в проекте
+// спрашивают «это вообще ошибка?», там должен быть один модуль.
+//
+// Граница названа честно: ловится проверка `instanceof Error`. Другие классы
+// (`instanceof ValidationError`) — это НЕ «как выглядит причина отказа», а
+// отдельная проверка класса, и под правило они не подпадают.
+
+/** Спрашивает ли файл «это ошибка?» — ЛЮБОЕ написание. */
+const checksErrorClass = (text: string): boolean =>
+  /instanceof\s+Error\b/.test(withoutComments(text))
+
+describe('обход сторожа: любое написание копии — нарушение', () => {
+  it.each([
+    ['error instanceof Error ? error.message : String(error)', true],
+    ['if (e instanceof Error) return e.message', true],
+    ['error instanceof Error && error.message', true],
+    ['const reason = error instanceof Error ? error.message : error', true],
+    ['if (!(error instanceof Error)) throw error', true],
+    ['err instanceof ValidationError', false],
+    ['err instanceof TypeError', false],
+    ['error.message', false],
+  ])('написание %s → нарушение: %s', (snippet, expected) => {
+    expect(checksErrorClass(snippet)).toBe(expected)
   })
 })

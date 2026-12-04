@@ -136,7 +136,15 @@ const SRC_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 /** Строка читает афишу из базы. Объединение типов — не чтение. */
 const isEventsQuery = (line: string): boolean => {
   if (line.includes('|')) return false
-  return /collection:\s*'events'/.test(line) || /findPublished<[^>]*'events'/.test(line)
+  return (
+    // `collection: 'events'` и `collection: "events"` — одно и то же написание
+    // правила (кавычки в проекте не закреплены).
+    /collection\s*:\s*['"]events['"]/.test(line) ||
+    // `collection: EVENTS` — имя константы.
+    /collection\s*:\s*EVENTS\b/.test(line) ||
+    // `findPublished<'events'>` / `findPublished<"events">`.
+    /findPublished<[^>]*['"]events['"]/.test(line)
+  )
 }
 
 describe('афиша читается одним хелпером', () => {
@@ -147,6 +155,34 @@ describe('афиша читается одним хелпером', () => {
       .filter((file) => readFileSync(file, 'utf8').split(/\r?\n/).some(isEventsQuery))
       .map((file) => relative(SRC_ROOT, file))
     expect(offenders).toEqual([])
+  })
+})
+
+// ── Обход сторожа: любое написание копии — нарушение ─────────────────────────
+//
+// ⚠️ БЫЛА ОДНА СИНТАКСИЧЕСКАЯ ФОРМА (промт КАРМАНА #1188). Сторож искал
+// `collection: 'events'` — только одинарные кавычки. Копия правила, написанная
+// иначе, проходила сторож молча:
+//
+//   • `collection: "events"`      — двойные кавычки;
+//   • `collection: EVENTS`        — имя константы.
+//
+// То есть сторож проверял не свойство («здесь читают коллекцию events»), а
+// одно написание строки. Проверка теперь — по факту: любое написание запроса
+// коллекции `events` вне `lib/published.ts` — нарушение.
+
+describe('обход сторожа: любое написание запроса афиши — нарушение', () => {
+  it.each([
+    ["collection: 'events'", true],
+    ['collection: "events"', true],
+    ['collection: EVENTS', true],
+    ["findPublished<'events'>", true],
+    ['findPublished<"events">', true],
+    ["collection: 'posts'", false],
+    ["collection: 'visitor-facts'", false],
+    ["collection: 'events-archive'", false],
+  ])('написание %s → нарушение: %s', (line, expected) => {
+    expect(isEventsQuery(line)).toBe(expected)
   })
 })
 

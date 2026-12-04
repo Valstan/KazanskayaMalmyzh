@@ -153,6 +153,42 @@ describe.skipIf(!DB)('против настоящей БД', () => {
       expect(facts.map((f) => f.factKey)).toEqual(['benefit_category'])
     }, 30_000)
 
+    it('две ПАРАЛЛЕЛЬНЫЕ записи одного вопроса оставляют одну строку', async () => {
+      // ⚠️ Гонка, а не готовый дубль (промт КАРМАНА #1188, замер 04.12).
+      // У `visitor-facts` нет уникального ограничения на пару (`esaSub`,
+      // `factKey`), поэтому без очереди записи обе не находили строку и обе
+      // создавали свою: замерено на живой БД — десять одновременных записей
+      // дали по ДВЕ строки на вопрос (5 пар × 2 строки).
+      //
+      // Пар пять, а не одна: при одной паре запросы иногда выполняются
+      // последовательно (пул БД отдаёт соединение по очереди), и гонка не
+      // воспроизводится — то есть проверка была бы зелёной и без правки.
+      // Десять одновременных записей гонку воспроизводят устойчиво.
+      const subs = Array.from({ length: 5 }, (_, i) => `test-sub-race-${i}`)
+      await Promise.all(subs.map((sub) => deleteProfile(payload, sub)))
+
+      await Promise.all(
+        subs.flatMap((sub) => [
+          upsertFact(payload, sub, { key: 'children_count', value: 3 }),
+          upsertFact(payload, sub, { key: 'children_count', value: 3 }),
+        ]),
+      )
+
+      for (const sub of subs) {
+        const rows = await payload.find({
+          collection: 'visitor-facts',
+          where: { esaSub: { equals: sub } },
+          limit: 50,
+          overrideAccess: true,
+        })
+        // Одна строка на вопрос — дублей нет.
+        expect(rows.docs).toHaveLength(1)
+        expect(rows.docs[0]!.value).toBe('3')
+      }
+
+      await Promise.all(subs.map((sub) => deleteProfile(payload, sub)))
+    }, 30_000)
+
     it('неизвестный вопрос не принимается', async () => {
       const res = await upsertFact(payload, SUB, { key: 'зарплата', value: '100' })
       expect(res.ok).toBe(false)
