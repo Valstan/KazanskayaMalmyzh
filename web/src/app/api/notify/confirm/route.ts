@@ -1,6 +1,7 @@
 import { getPayload } from 'payload'
 
 import config from '@payload-config'
+import { SUBSCRIBER_STATUS_FIELD } from '../../../../fields/subscribers'
 import {
   findSubscriberByToken,
   isTokenFormat,
@@ -37,7 +38,11 @@ export async function GET(request: Request): Promise<Response> {
     await payload.update({
       collection: 'subscribers',
       id: row.id,
-      data: { status: SUBSCRIBER_STATUS_CONFIRMED },
+      // Имя поля — из общего места (`fields/subscribers.ts`): раньше оно было
+      // написано руками и в объявлении коллекции, и здесь, и в маршруте
+      // подписки. Поле не `required`, то есть разъезд был МОЛЧАЛИВЫМ:
+      // подтверждение тихо не срабатывало бы (промт КАРМАНА #1232).
+      data: { [SUBSCRIBER_STATUS_FIELD]: SUBSCRIBER_STATUS_CONFIRMED },
       overrideAccess: true,
     })
   }
