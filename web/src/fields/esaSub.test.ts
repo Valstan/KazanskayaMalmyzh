@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
 import { Visitors } from '../collections/Visitors'
 import { VisitorFacts } from '../collections/VisitorFacts'
+
+import { sourceFiles, withoutComments } from '../lib/testSupport'
 
 import { ESA_SUB_FIELD, esaSubField } from './esaSub'
 
@@ -103,6 +105,65 @@ describe('поле идентификатора ЕСА', () => {
         offenders.push(`${name}: общий хелпер не взят`)
       }
     }
+    expect(offenders).toEqual([])
+  })
+})
+
+// ── Сторож: имя поля — КОНТРАКТ, и в рантайме оно руками не пишется ─────────
+//
+// ⚠️ ЧЕМ ЗАКРЫТО #1173, А ЧЕМ НЕ ЗАКРЫТО. Раунд #1173 (04.12) свел ОБЪЯВЛЕНИЕ
+// поля к одному месту (`fields/esaSub.ts` → `esaSubField()`, имя —
+// `ESA_SUB_FIELD`): два коллекции были два побайтно одинаковых блока. Но имя
+// поля — это не оформление, а КОНТРАКТ, и в РАНТАЙМЕ оно осталось написанным
+// руками ещё в шести местах:
+//
+//   • `access/ownRecord.ts` — правило доступа «своя запись по `sub`»;
+//   • `lib/profile.ts` — запись факта, поиск записи посетителя, типы
+//     `VisitorFactRow` и `VisitorStore`, создание записи посетителя.
+//
+// ⚠️ ЧЕМ ЭТО ОПЛАЧЕНО. Разъезд здесь МОЛЧАЛИВЫЙ, и это написано в самом
+// `fields/esaSub.ts`: правило доступа фильтрует по имени поля, поэтому при
+// переименовании поля в коллекции правило продолжает фильтровать по старому
+// имени — запрос просто «не находит ничего», и посетитель МОЛЧА перестаёт
+// видеть свою запись. Ни ошибки, ни записи в журнале: ровно тот класс «ошибка,
+// которую глотают молча».
+//
+// Сторож ловит не одно написание, а ФАКТ: имя поля встречается в коде как
+// имя поля (строкой, ключом объекта или сокращённой записью). Комментарии не в
+// счёт — сторож смотрит код, а не текст (промт КАРМАНА #1188).
+
+/**
+ * Встречается ли в коде имя поля идентификатора ЕСА — как имя ПОЛЯ.
+ *
+ * Ловим три написания (копия правила может быть написана по-разному):
+ *   • строкой — `'esaSub'` / `"esaSub"` (ключ объекта или элемент массива);
+ *   • идентификатором с двоеточием — `esaSub: …` (ключ объекта);
+ *   • сокращённой записью — `{ esaSub }` / `{ esaSub, … }`.
+ */
+const usesEsaSubFieldName = (text: string): boolean => {
+  const code = withoutComments(text)
+  if (/['"]esaSub['"]/.test(code)) return true
+  if (/(^|[{,\s])esaSub\s*:/.test(code)) return true
+  if (/[{,]\s*esaSub\s*[,}]/.test(code)) return true
+  return false
+}
+
+describe('сторож: имя поля идентификатора ЕСА — один источник', () => {
+  it('вне fields/esaSub.ts имя поля руками не пишется', () => {
+    // Разрешено ровно три места:
+    //   • `fields/esaSub.ts` — сам источник имени (константа + объявление);
+    //   • `payload-types.ts` — генерируются из коллекции, руками не правятся;
+    //   • миграции — это схема БД (там колонка зовётся `esa_sub`), её не
+    //     переписывают: прод-миграции — по слову владельца (#017).
+    const allowed = new Set([
+      resolve(SRC_ROOT, 'fields/esaSub.ts'),
+      resolve(SRC_ROOT, 'payload-types.ts'),
+    ])
+    const offenders = sourceFiles(SRC_ROOT)
+      .filter((file) => !allowed.has(file))
+      .filter((file) => !file.includes(`${join('src', 'migrations')}`))
+      .filter((file) => usesEsaSubFieldName(readFileSync(file, 'utf8')))
+      .map((file) => relative(SRC_ROOT, file).split('\\').join('/'))
     expect(offenders).toEqual([])
   })
 })

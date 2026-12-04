@@ -1,4 +1,9 @@
+import { readFileSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
+
 import { describe, expect, it } from 'vitest'
+
+import { sourceFiles, withoutComments } from './testSupport'
 
 import {
   FACT_KEYS,
@@ -101,5 +106,44 @@ describe('показ значения', () => {
   it('значение-список показывается словами, а не кодом', () => {
     expect(factValueLabel('benefit_category', 'veteran')).toBe('Ветеран')
     expect(factValueLabel('children_count', '3')).toBe('3')
+  })
+})
+
+// ── Сторож: значение источника факта — один источник ───────────────────────
+//
+// ⚠️ ЧТО БЫЛО (промт КАРМАНА #1211, замер 04.12). Значение источника факта
+// `'self'` — самопровозглашённый факт, «по вашим данным» — было написано руками
+// в двух местах: константа `FACT_SOURCE_SELF` здесь и `defaultValue` того же
+// поля в коллекции (`collections/VisitorFacts.ts`).
+//
+// ⚠️ ЧЕМ ЭТО ОПЛАЧЕНО. Значение источника — это КОНТРАКТ между полем и кодом,
+// который его читает: `factProvenanceLabel` различает «по вамым данным» и
+// «источник не указан» РОВНО по нему. Расхождение копий МОЛЧАЛИВОЕ: запись с
+// прежним значением получила бы подпись «источник не указан» вместо «по вашим
+// данным» — то есть человек увидел бы неверную подпись о своих же данных, и
+// никто бы об этом не узнал.
+//
+// Это ровно тот класс, что проект уже сводил к одному месту: рубрики новостей
+// (#905), типы объектов карты (#887), статус подписчика (#1129).
+
+describe('сторож: значение источника факта руками не пишется', () => {
+  it('вне lib/facts.ts литерал значения не встречается', () => {
+    // Разрешено:
+    //   • `lib/facts.ts` — сам источник значения;
+    //   • `payload-types.ts` — генерируются из коллекции;
+    //   • миграции — схема БД (`DEFAULT 'self'`), её не переписывают:
+    //     прод-миграции — по слову владельца (#017).
+    const SRC_ROOT = join(process.cwd(), 'src')
+    const allowed = new Set([
+      resolve(SRC_ROOT, 'lib/facts.ts'),
+      resolve(SRC_ROOT, 'payload-types.ts'),
+    ])
+    const offenders = sourceFiles(SRC_ROOT)
+      .filter((file) => !allowed.has(file))
+      .filter((file) => !file.includes(`${join('src', 'migrations')}`))
+      .filter((file) => !/\.test\.tsx?$/.test(file))
+      .filter((file) => /['"]self['"]/.test(withoutComments(readFileSync(file, 'utf8'))))
+      .map((file) => relative(SRC_ROOT, file).split('\\').join('/'))
+    expect(offenders).toEqual([])
   })
 })
