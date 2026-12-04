@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
-import { sourceFiles } from '../lib/testSupport'
+import { sourceFiles, withoutComments } from '../lib/testSupport'
 
 import { adminOnly } from './adminOnly'
 import { adminOrEditor } from './adminOrEditor'
@@ -70,9 +70,51 @@ describe('сторож: своя копия проверки роли не по�
     const allowed = resolve(SRC_ROOT, 'access/roles.ts')
     const offenders = sourceFiles(SRC_ROOT)
       .filter((file) => file !== allowed)
-      .filter((file) => /roles\.includes\s*\(/.test(readFileSync(file, 'utf8')))
+      .filter((file) => readsRoles(readFileSync(file, 'utf8')))
       .map((file) => relative(SRC_ROOT, file).split('\\').join('/'))
     expect(offenders).toEqual([])
+  })
+})
+
+// ── Что считается «своей копией проверки роли» ─────────────────────────────
+//
+// ⚠️ БЫЛА ОДНА СИНТАКСИЧЕСКАЯ ФОРМА (промт КАРМАНА #1188). Сторож искал
+// `roles.includes(` — то есть ровно одно написание. Копия правила, написанная
+// иначе, проходила сторож молча:
+//
+//   • `user.roles?.includes('admin')`   — точка не сразу после «roles»;
+//   • `(user.roles ?? []).includes('admin')`;
+//   • `roles.includes('admin')`         — без префикса;
+//   • `['admin'].includes(user.roles[0])`.
+//
+// То есть сторож проверял не то свойство: он ловил написание, а не факт
+// «здесь решают, есть ли у пользователя роль». Проверка теперь — по факту:
+// читается массив ролей И проверяется членство.
+//
+// Граница названа честно: ловится проверка «роль есть / роли нет».
+// Другие классы ошибок (`instanceof ValidationError`) — не этот отказ и под
+// правило не подпадают.
+
+/** Читает ли файл массив ролей и проверяет ли членство. */
+const readsRoles = (text: string): boolean => {
+  const code = withoutComments(text)
+  return /\.roles\b/.test(code) || /\broles\b[^\n;]*\.includes\s*\(/.test(code)
+}
+
+describe('обход сторожа: любое написание копии — нарушение', () => {
+  it.each([
+    ['user.roles.includes(\'admin\')', true],
+    ['user.roles?.includes(\'admin\')', true],
+    ['(user.roles ?? []).includes(\'admin\')', true],
+    ['roles.includes(\'admin\')', true],
+    ['[\'admin\'].includes(user.roles[0])', true],
+    ['const roles = user.roles; roles.includes(\'admin\')', true],
+    ['user.name', false],
+    ['name: \'roles\'', false],
+    ['defaultValue: [\'editor\']', false],
+    ['roles: (\'admin\' | \'editor\')[]', false],
+  ])('написание %s → нарушение: %s', (snippet, expected) => {
+    expect(readsRoles(snippet)).toBe(expected)
   })
 })
 

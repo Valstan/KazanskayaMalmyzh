@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 import { compareVenueItems, groupByVenue, venueIconFor, venueLabelOf, venueNameOf, type VenueItem } from './venues'
-import { sourceFiles } from './testSupport'
+import { sourceFiles, withoutComments } from './testSupport'
 
 const t = (h: number, m = 0) => Date.UTC(2026, 6, 25, h - 3, m) // Europe/Moscow
 
@@ -274,18 +274,58 @@ const SRC_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 describe('площадка события — одно правило', () => {
   it('сырые поля площадки и места читаются только в lib/venues.ts', () => {
     const allowed = resolve(SRC_ROOT, 'lib/venues.ts')
-    // Чтение поля: `event.venue`, `e.location`, `nextEvent.venue` — с точкой.
-    // Объявление поля (`venue?: string | null`) — не чтение.
-    const RAW_FIELD = /[.)]\s*(venue|location)\b/
     const offenders = sourceFiles(SRC_ROOT)
       .filter((file) => file !== allowed)
-      .filter((file) =>
-        readFileSync(file, 'utf8')
-          .split(/\r?\n/)
-          .filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line))
-          .some((line) => RAW_FIELD.test(line)),
-      )
+      .filter((file) => readsRawVenue(readFileSync(file, 'utf8')))
       .map((file) => relative(SRC_ROOT, file))
     expect(offenders).toEqual([])
+  })
+})
+
+// ── Что считается «чтением сырых полей» ────────────────────────────────────
+//
+// ⚠️ БЫЛА ОДНА СИНТАКСИЧЕСКАЯ ФОРМА (промт КАРМАНА #1188). Сторож искал
+// `[.)]\s*(venue|location)` — то есть точку или скобку перед именем поля.
+// Копия правила, написанная иначе, проходила сторож молча:
+//
+//   • `const { venue } = event`      — разборка объекта;
+//   • `const { venue, location } = e`;
+//   • `event['venue']`               — вычисляемый доступ.
+//
+// Проверка теперь — по факту: поле читается (с точкой, из разборки или по
+// индексу). Объявление поля (`name: 'venue'` в коллекции) и объявление типа
+// (`venue?: string | null`) — не чтение, и под правило не подпадают.
+
+/** Читает ли файл сырые поля площадки и места. */
+const readsRawVenue = (text: string): boolean => {
+  const code = withoutComments(text)
+  // Вычисляемый доступ: `event['venue']`.
+  if (/\[\s*['"](venue|location)['"]\s*\]/.test(code)) return true
+  // Чтение поля: `event.venue`, `e.location`, `nextEvent.venue`.
+  if (/\.\s*(venue|location)\b/.test(code)) return true
+  // Разборка объекта: `const { venue, location } = event`.
+  //
+  // Строковые подстановки убираем: `${venue}` в шаблоне — это НЕ разборка
+  // объекта (иначе любая подстановка выглядела бы чтением поля).
+  const plain = code.replace(/`(?:[^`\\]|\\.)*`/g, "''")
+  if (/\{[^\n}]*\b(venue|location)\b\s*[,}]/.test(plain)) return true
+  return false
+}
+
+describe('обход сторожа: любое написание копии — нарушение', () => {
+  it.each([
+    ['event.venue', true],
+    ['e.location', true],
+    ['nextEvent.venue', true],
+    ['const { venue } = event', true],
+    ['const { venue, location } = event', true],
+    ["event['venue']", true],
+    ['name: \'venue\'', false],
+    ['venue?: string | null', false],
+    ['location?: string | null', false],
+    ['venueLabelOf(event)', false],
+    ['venueNameOf(nextEvent)', false],
+  ])('написание %s → нарушение: %s', (snippet, expected) => {
+    expect(readsRawVenue(snippet)).toBe(expected)
   })
 })
