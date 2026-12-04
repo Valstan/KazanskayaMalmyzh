@@ -1,10 +1,12 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { PUBLISHED_WHERE, publishedWhere, readPublished, type PublishedReader } from './published'
+import { readPublished, type PublishedReader } from './published'
+import { PUBLISHED_WHERE, publishedWhere } from './publishedWhere'
+import { sourceFiles } from './testSupport'
 
 // Читатель published-документов — общий путь для /program, /map, /gallery.
 // Проверяем то, что раньше было копией в трёх страницах и что молча ломало
@@ -130,16 +132,6 @@ describe('чтение опубликованного', () => {
 // а сторож ниже не даёт страницам вернуться к своему запросу.
 
 const SRC_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-
-const sourceFiles = (dir: string): string[] => {
-  const out: string[] = []
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = resolve(dir, entry.name)
-    if (entry.isDirectory()) out.push(...sourceFiles(full))
-    else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) out.push(full)
-  }
-  return out
-}
 
 /** Строка читает афишу из базы. Объединение типов — не чтение. */
 const isEventsQuery = (line: string): boolean => {

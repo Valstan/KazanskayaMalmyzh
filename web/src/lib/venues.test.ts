@@ -1,10 +1,11 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
 import { compareVenueItems, groupByVenue, venueIconFor, venueLabelOf, venueNameOf, type VenueItem } from './venues'
+import { sourceFiles } from './testSupport'
 
 const t = (h: number, m = 0) => Date.UTC(2026, 6, 25, h - 3, m) // Europe/Moscow
 
@@ -269,16 +270,6 @@ describe('интервал события на карте', () => {
 // вернуться: читать `venue`/`location` события можно только здесь.
 
 const SRC_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-
-const sourceFiles = (dir: string): string[] => {
-  const out: string[] = []
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = resolve(dir, entry.name)
-    if (entry.isDirectory()) out.push(...sourceFiles(full))
-    else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) out.push(full)
-  }
-  return out
-}
 
 describe('площадка события — одно правило', () => {
   it('сырые поля площадки и места читаются только в lib/venues.ts', () => {

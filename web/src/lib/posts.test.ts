@@ -15,10 +15,10 @@ import {
   postDate,
   postGalleryPhotos,
   postIdFromAddress,
-  RUBRIC_LABEL,
   toCard,
 } from './posts'
 import { RichText } from './RichText'
+import { RUBRIC_LABEL } from './rubrics'
 import type { Post } from '../payload-types'
 
 const post = (over: Partial<Post> = {}): Post =>

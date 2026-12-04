@@ -1,8 +1,10 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
+
+import { sourceFiles } from '../lib/testSupport'
 
 import { REVALIDATE_TARGETS, revalidatePlan } from './revalidate'
 
@@ -77,16 +79,6 @@ describe('план ревалидации', () => {
 
 describe('сброс кэша — в одном месте', () => {
   const SRC_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-
-  const sourceFiles = (dir: string): string[] => {
-    const out: string[] = []
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = resolve(dir, entry.name)
-      if (entry.isDirectory()) out.push(...sourceFiles(full))
-      else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) out.push(full)
-    }
-    return out
-  }
 
   it('safeRevalidatePath вызывается только из модуля ревалидации', () => {
     const allowed = resolve(SRC_ROOT, 'hooks/revalidate.ts')

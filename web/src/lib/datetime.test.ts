@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -13,6 +13,7 @@ import {
   formatTimeRange,
   parseDateMs,
 } from './datetime'
+import { sourceFiles } from './testSupport'
 
 // Правило «часы праздника — московские» теперь одно: раньше копия форматтера
 // стояла и в `lib/venues.ts` (карта), и в `ProgramLive.tsx` (программа). Тест
@@ -149,16 +150,6 @@ describe('интервал события', () => {
 // Слеши нормализованы — на Windows `relative` отдаёт обратные слэши, а
 // ожидания в тестах написаны по-человечески.
 const SRC_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-
-const sourceFiles = (dir: string): string[] => {
-  const out: string[] = []
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = resolve(dir, entry.name)
-    if (entry.isDirectory()) out.push(...sourceFiles(full))
-    else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) out.push(full)
-  }
-  return out
-}
 
 const rel = (file: string): string => relative(SRC_ROOT, file).split('\\').join('/')
 

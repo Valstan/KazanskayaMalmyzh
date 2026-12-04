@@ -1,10 +1,11 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
 import { errorAsIs, errorOrText, errorReason } from './errors'
+import { sourceFiles } from './testSupport'
 
 // Причина отказа — ОДНО правило на проект (промт КАРМАНА #1111).
 //
@@ -47,16 +48,6 @@ describe('причина отказа', () => {
 // ── Сторож: своя копия правила не появилась ─────────────────────────────────
 
 const SRC_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-
-const sourceFiles = (dir: string): string[] => {
-  const out: string[] = []
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = resolve(dir, entry.name)
-    if (entry.isDirectory()) out.push(...sourceFiles(full))
-    else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) out.push(full)
-  }
-  return out
-}
 
 describe('сторож: причина отказа — один модуль', () => {
   it('вне lib/errors.ts правило не пишут своей строкой', () => {
