@@ -2,6 +2,7 @@ import type { Media, Post } from '../payload-types'
 
 import { findPublished } from './published'
 import { inlineMediaIds } from './RichText'
+import { PUBLISHED_AT_FIELD } from '../fields/publishedAt'
 
 // Доступ к новостям для страниц /news и главной. Читает только опубликованное;
 // на пустой БД (CI, dev без базы) возвращает пусто, а не падает — страницы
@@ -132,11 +133,16 @@ export const postGalleryPhotos = (post: {
  * Расхождение выглядело бы как «в ленте одна дата, на странице другая» — а
  * это ровно тот случай, где правило, написанное дважды, разъезжается при
  * первой же правке (промт КАРМАНА #1036).
+ *
+ * ⚠️ Имя поля даты публикации — из общего модуля (`fields/publishedAt.ts`).
+ * Обращение идёт по константе, а не по литералу: тип записи объявляет это
+ * свойство, поэтому переименование поля ломает сборку, а не молча
+ * разъезжается (промт КАРМАНА #1161).
  */
 export const postDate = (post: {
   date?: string | null
   publishedAt?: string | null
-}): string | null => post.date ?? post.publishedAt ?? null
+}): string | null => post.date ?? post[PUBLISHED_AT_FIELD] ?? null
 
 export const toCard = (post: Post): PostCard => ({
   id: post.id,
@@ -152,7 +158,9 @@ export const toCard = (post: Post): PostCard => ({
 export async function findPublishedPosts(limit = POSTS_PER_PAGE): Promise<PostCard[]> {
   const docs = await findPublished<'posts'>({
     collection: 'posts',
-    sort: '-publishedAt',
+    // Сортировка — по полю даты публикации, имя берётся из общего модуля
+    // (`fields/publishedAt.ts`), а не пишется руками.
+    sort: `-${PUBLISHED_AT_FIELD}`,
     limit,
     depth: 1,
   })

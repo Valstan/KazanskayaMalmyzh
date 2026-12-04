@@ -102,6 +102,9 @@ export default async function ProfilePage({
     .filter((fact) => FACT_KEYS.includes(fact.factKey as (typeof FACT_KEYS)[number]))
     .map((fact) => ({
       key: fact.factKey,
+      // Значение как в базе — его показывает поле правки. Без него форма
+      // правки открывалась пустой (промт КАРМАНА #1161, замер 04.12).
+      value: fact.value,
       valueLabel: factValueLabel(
         fact.factKey as (typeof FACT_KEYS)[number],
         fact.value,

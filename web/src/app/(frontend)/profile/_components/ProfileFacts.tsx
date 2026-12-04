@@ -24,6 +24,17 @@ import { deleteProfileOutcome } from '../../../../lib/profile'
 
 export type ProfileFactView = {
   key: string
+  /**
+   * Значение как в базе — его показывает поле правки.
+   *
+   * ⚠️ Раньше его здесь не было, и это была поломка (промт КАРМАНА #1161,
+   * замер 04.12): в форму правки доходила только подпись словами
+   * (`valueLabel`), а само значение терялось по дороге. Форма открывалась
+   * пустой — человек нажимал «изменить» и не видел своего ответа, а кнопка
+   * «Сохранить» оставалась заблокированной, пока значение пустое. Для выбора
+   * из списка это значило «выбрать заново то же самое».
+   */
+  value: string
   valueLabel: string
   provenance: string
 }
@@ -36,6 +47,48 @@ export type ProfileQuestion = {
   options?: { value: string; label: string }[]
   min?: number
   max?: number
+}
+
+/**
+ * Поле вопроса — ОДНА разметка на обе формы.
+ *
+ * ⚠️ БЫЛО ДВЕ КОПИИ (промт КАРМАНА #1161, замер 04.12). `<select>`/`<input>`
+ * вопроса были написаны руками и в форме недостающих вопросов, и в форме
+ * правки — побайтно одинаковые блоки в двух местах одного файла. Правка
+ * одного места оставляла второе старое: например, третий тип вопроса
+ * показался бы в одной форме и не показался в другой.
+ *
+ * Рендер прежний: те же элементы, те же атрибуты, тот же порядок.
+ */
+function FactField({
+  question,
+  value,
+  onChange,
+}: {
+  question: ProfileQuestion
+  value: string
+  onChange: (v: string) => void
+}) {
+  return question.type === 'choice' ? (
+    <select aria-label={question.label} value={value} onChange={(event) => onChange(event.target.value)}>
+      <option value="">— выберите —</option>
+      {question.options?.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  ) : (
+    <input
+      type="number"
+      inputMode="numeric"
+      min={question.min}
+      max={question.max}
+      aria-label={question.label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  )
 }
 
 export function ProfileFacts({
@@ -100,28 +153,6 @@ export function ProfileFacts({
     }
   }
 
-  const field = (question: ProfileQuestion, value: string, onChange: (v: string) => void) =>
-    question.type === 'choice' ? (
-      <select aria-label={question.label} value={value} onChange={(event) => onChange(event.target.value)}>
-        <option value="">— выберите —</option>
-        {question.options?.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    ) : (
-      <input
-        type="number"
-        inputMode="numeric"
-        min={question.min}
-        max={question.max}
-        aria-label={question.label}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    )
-
   return (
     <div>
       {missing.length > 0 && (
@@ -136,9 +167,11 @@ export function ProfileFacts({
               <p className="profile-facts__label">{question.label}</p>
               <p className="profile-facts__hint">{question.hint}</p>
               <div className="profile-facts__row">
-                {field(question, answers[question.key] ?? '', (v) =>
-                  setAnswers((prev) => ({ ...prev, [question.key]: v })),
-                )}
+                <FactField
+                  question={question}
+                  value={answers[question.key] ?? ''}
+                  onChange={(v) => setAnswers((prev) => ({ ...prev, [question.key]: v }))}
+                />
                 <button
                   type="button"
                   className="btn btn--gold"
@@ -166,6 +199,7 @@ export function ProfileFacts({
                   {editing === fact.key && question ? (
                     <EditFact
                       question={question}
+                      value={fact.value}
                       onSave={(value) => save(fact.key, value)}
                       onCancel={() => setEditing(null)}
                     />
@@ -201,43 +235,29 @@ export function ProfileFacts({
   )
 }
 
-function EditFact({
+export function EditFact({
   question,
+  value,
   onSave,
   onCancel,
 }: {
   question: ProfileQuestion
+  /**
+   * Текущее значение факта — с него форма начинает.
+   *
+   * ⚠️ Раньше его не было, и форма открывалась пустой (промт КАРМАНА #1161,
+   * замер 04.12): человек нажимал «изменить» и не видел своего ответа, а
+   * сохранить было нечего, пока значение не введено заново.
+   */
+  value: string
   onSave: (value: string) => void
   onCancel: () => void
 }) {
-  const [value, setValue] = useState('')
+  const [current, setCurrent] = useState(value)
   return (
     <div className="profile-facts__row">
-      {question.type === 'choice' ? (
-        <select
-          aria-label={question.label}
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-        >
-          <option value="">— выберите —</option>
-          {question.options?.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      ) : (
-        <input
-          type="number"
-          inputMode="numeric"
-          min={question.min}
-          max={question.max}
-          aria-label={question.label}
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-        />
-      )}
-      <button type="button" className="btn btn--gold" disabled={!value} onClick={() => onSave(value)}>
+      <FactField question={question} value={current} onChange={setCurrent} />
+      <button type="button" className="btn btn--gold" disabled={!current} onClick={() => onSave(current)}>
         Сохранить
       </button>
       <button type="button" className="btn" onClick={onCancel}>

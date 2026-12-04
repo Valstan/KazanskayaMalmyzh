@@ -4,6 +4,7 @@ import { adminOrEditor } from '../access/adminOrEditor'
 import { authenticatedOrPublished } from '../access/authenticatedOrPublished'
 import { populatePublishedAt } from '../hooks/populatePublishedAt'
 import { revalidateGallery, revalidateGalleryDelete } from '../hooks/revalidate'
+import { publishedAtField } from '../fields/publishedAt'
 import { slugField } from '../fields/slug'
 
 // Галерея — фото и видео. Фото через Media, видео — встраивание плеером
@@ -91,14 +92,7 @@ export const Gallery: CollectionConfig<'gallery'> = {
         },
       ],
     },
-    {
-      name: 'publishedAt',
-      type: 'date',
-      label: 'Дата публикации',
-      admin: {
-        position: 'sidebar',
-      },
-    },
+    publishedAtField(),
     slugField(),
   ],
   hooks: {

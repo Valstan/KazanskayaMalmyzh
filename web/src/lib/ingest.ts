@@ -6,6 +6,7 @@ import type { Where } from 'payload'
 import { isUniqueViolation } from './dbErrors'
 import { calendarDateExists } from './datetime'
 import { errorAsIs } from './errors'
+import { PUBLISHED_AT_FIELD } from '../fields/publishedAt'
 import { RUBRIC_VALUES, type Rubric } from './rubrics'
 
 // Чистая логика приёмника ВК-конвейера, вынесенная из route.ts, чтобы её можно
@@ -556,7 +557,11 @@ export const buildPostData = (input: PostDataInput) => ({
   date: normalizeDate(input.date),
   // Дата публикации = дата оригинала, если её прислали: иначе хук
   // populatePublishedAt проставит «сегодня», и старая новость выглядела бы свежей.
-  publishedAt: normalizeDate(input.publishedAt) ?? normalizeDate(input.date),
+  //
+  // ⚠️ Имя поля — из общего модуля (`fields/publishedAt.ts`): приёмник кладёт
+  // в запись то же поле, которое объявлено в коллекции и по которому сортирует
+  // лента (промт КАРМАНА #1161).
+  [PUBLISHED_AT_FIELD]: normalizeDate(input[PUBLISHED_AT_FIELD]) ?? normalizeDate(input.date),
   rubric: input.rubric,
   content:
     input.text || input.videos.length || input.mediaIds.length
