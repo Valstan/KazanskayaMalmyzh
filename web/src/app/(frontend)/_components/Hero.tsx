@@ -7,6 +7,23 @@ import React from 'react'
 // сверху и светлая панель под ней. HeroPage — компактная фото-плашка
 // внутренних страниц (замечание ChatGPT: не повторять огромный hero везде).
 
+// Ссылка на источники фотографии — ОДНА разметка на обе шапки.
+//
+// ⚠️ БЫЛО ДВЕ КОПИИ (промт КАРМАНА #1161, замер 04.12): ссылка «фото ·
+// источники ↗» была написана руками и в `HomeHero`, и в `Hero` —
+// побайтно одинаковыми блоками в одном файле. Правка одной шапки оставляла
+// другую старой: на главной и на внутренних страницах подпись разъезжалась
+// (то же, что с телефонами оргкомитета — разбор #905).
+//
+// Рендер прежний: те же элементы, тот же текст, тот же класс.
+function PhotoCreditLink() {
+  return (
+    <Link href="/istochniki-foto" className="hero__credit" aria-label="Источник фотографии">
+      фото · источники ↗
+    </Link>
+  )
+}
+
 export function HomeHero({ image, children }: { image: string; children?: React.ReactNode }) {
   const bg = `url(/decor/${image}.jpg)`
   return (
@@ -16,9 +33,7 @@ export function HomeHero({ image, children }: { image: string; children?: React.
       <div className="hero__inner">
         <div className="hero__content">{children}</div>
       </div>
-      <Link href="/istochniki-foto" className="hero__credit" aria-label="Источник фотографии">
-        фото · источники ↗
-      </Link>
+      <PhotoCreditLink />
     </section>
   )
 }
@@ -47,9 +62,7 @@ export function Hero({
         {subtitle ? <p className="hero__subtitle">{subtitle}</p> : null}
         {children}
       </div>
-      <Link href="/istochniki-foto" className="hero__credit" aria-label="Источник фотографии">
-        фото · источники ↗
-      </Link>
+      <PhotoCreditLink />
     </section>
   )
 }

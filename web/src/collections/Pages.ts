@@ -4,6 +4,7 @@ import { adminOrEditor } from '../access/adminOrEditor'
 import { authenticatedOrPublished } from '../access/authenticatedOrPublished'
 import { populatePublishedAt } from '../hooks/populatePublishedAt'
 import { revalidatePageDoc, revalidatePageDelete } from '../hooks/revalidate'
+import { publishedAtField } from '../fields/publishedAt'
 import { slugField } from '../fields/slug'
 
 // Статические разделы: история ярмарки и города, как добраться, народы Малмыжа.
@@ -41,14 +42,7 @@ export const Pages: CollectionConfig<'pages'> = {
       label: 'Обложка страницы',
       relationTo: 'media',
     },
-    {
-      name: 'publishedAt',
-      type: 'date',
-      label: 'Дата публикации',
-      admin: {
-        position: 'sidebar',
-      },
-    },
+    publishedAtField(),
     slugField(),
   ],
   hooks: {

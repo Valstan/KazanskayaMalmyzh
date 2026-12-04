@@ -1,5 +1,7 @@
 import type { CollectionBeforeChangeHook } from 'payload'
 
+import { PUBLISHED_AT_FIELD } from '../fields/publishedAt'
+
 // Дата публикации ставится ОДИН раз — при создании записи.
 //
 // ⚠️ Почему нельзя переставлять её на каждой правке: лента новостей сортируется
@@ -21,11 +23,17 @@ import type { CollectionBeforeChangeHook } from 'payload'
 export const populatePublishedAt: CollectionBeforeChangeHook = ({ data, operation, originalDoc, req }) => {
   if (operation === 'create' || operation === 'update') {
     // Дата уже стоит — не перебиваем её ни правкой, ни повторной доставкой.
-    if (originalDoc?.publishedAt) return data
-    if (req.data && !req.data.publishedAt) {
+    //
+    // ⚠️ Имя поля — из общего модуля (`fields/publishedAt.ts`), а не написано
+    // руками (промт КАРМАНА #1161). Здесь оно пишется В ЗАПИСЬ: если коллекция
+    // объявит поле под другим именем, Payload тихо выбросит неизвестное
+    // свойство — дата публикации просто не поставится, а лента (сортировка по
+    // этому полю) будет молча разъезжаться.
+    if (originalDoc?.[PUBLISHED_AT_FIELD]) return data
+    if (req.data && !req.data[PUBLISHED_AT_FIELD]) {
       return {
         ...data,
-        publishedAt: new Date(),
+        [PUBLISHED_AT_FIELD]: new Date(),
       }
     }
   }

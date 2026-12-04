@@ -4,6 +4,7 @@ import { adminOrEditor } from '../access/adminOrEditor'
 import { authenticatedOrPublished } from '../access/authenticatedOrPublished'
 import { populatePublishedAt } from '../hooks/populatePublishedAt'
 import { revalidateEvent, revalidateEventDelete } from '../hooks/revalidate'
+import { publishedAtField } from '../fields/publishedAt'
 import { slugField } from '../fields/slug'
 
 // Программа праздника: время, место, описание, категория.
@@ -91,14 +92,7 @@ export const Events: CollectionConfig<'events'> = {
       type: 'richText',
       label: 'Подробное описание',
     },
-    {
-      name: 'publishedAt',
-      type: 'date',
-      label: 'Дата публикации',
-      admin: {
-        position: 'sidebar',
-      },
-    },
+    publishedAtField(),
     slugField(),
   ],
   hooks: {

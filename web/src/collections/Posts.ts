@@ -5,6 +5,7 @@ import { authenticatedOrPublished } from '../access/authenticatedOrPublished'
 import { populatePublishedAt } from '../hooks/populatePublishedAt'
 import { revalidatePost, revalidatePostDelete } from '../hooks/revalidate'
 import { RUBRIC_OPTIONS } from '../lib/rubrics'
+import { publishedAtField } from '../fields/publishedAt'
 import { slugField } from '../fields/slug'
 
 // Новости праздника: лента /news и страница /news/<slug>. Наполняется двумя
@@ -79,12 +80,7 @@ export const Posts: CollectionConfig<'posts'> = {
       type: 'richText',
       label: 'Текст',
     },
-    {
-      name: 'publishedAt',
-      type: 'date',
-      label: 'Дата публикации',
-      admin: { position: 'sidebar' },
-    },
+    publishedAtField(),
     slugField(),
     {
       name: 'source',
