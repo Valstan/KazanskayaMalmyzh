@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation'
 import React, { useState } from 'react'
 
-import { missingFactKeys } from '../../../../lib/facts'
+import { missingFactKeys, type FactSpec } from '../../../../lib/facts'
 import { deleteProfileOutcome } from '../../../../lib/profile'
 
 // Форма «мои данные» (пилот #386, D-178).
@@ -39,15 +39,20 @@ export type ProfileFactView = {
   provenance: string
 }
 
-export type ProfileQuestion = {
-  key: string
-  label: string
-  hint: string
-  type: 'choice' | 'number'
-  options?: { value: string; label: string }[]
-  min?: number
-  max?: number
-}
+// Вопрос реестра — тип из `lib/facts.ts` (`FactSpec`).
+//
+// ⚠️ БЫЛА СВОЯ КОПИЯ (промт КАРМАНА #1173, замер 04.12). Тип вопроса был
+// объявлен в компоненте заново — `ProfileQuestion` с теми же полями, что
+// `FactSpec` в реестре вопросов (`lib/facts.ts`): ключ, подпись, подсказка,
+// тип, варианты, границы числа. То есть у одного и того же вопроса было два
+// типа, а страница профиля ещё и пересобирала вопрос руками из реестра —
+// поле за полем. Расхождение молчаливое: новое поле в реестре (например,
+// третий тип вопроса) не дошло бы до формы, и это выглядело бы как «просто
+// не поддержали».
+//
+// Теперь тип — один (`FactSpec`, реестр вопросов), и страница отдаёт
+// компоненту реестр как есть. Имён-вторых-путей нет: «профиль» и «реестр»
+// говорят об одном типе.
 
 /**
  * Поле вопроса — ОДНА разметка на обе формы.
@@ -65,7 +70,7 @@ function FactField({
   value,
   onChange,
 }: {
-  question: ProfileQuestion
+  question: FactSpec
   value: string
   onChange: (v: string) => void
 }) {
@@ -95,7 +100,7 @@ export function ProfileFacts({
   questions,
   existing,
 }: {
-  questions: ProfileQuestion[]
+  questions: FactSpec[]
   existing: ProfileFactView[]
 }) {
   const router = useRouter()
@@ -241,7 +246,7 @@ export function EditFact({
   onSave,
   onCancel,
 }: {
-  question: ProfileQuestion
+  question: FactSpec
   /**
    * Текущее значение факта — с него форма начинает.
    *

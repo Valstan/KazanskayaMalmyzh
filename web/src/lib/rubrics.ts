@@ -52,3 +52,21 @@ export const RUBRIC_LABEL: Record<string, string> = Object.fromEntries(
 
 /** Опции селекта в админке — из того же источника, что и подписи. */
 export const RUBRIC_OPTIONS = RUBRICS.map((rubric) => ({ label: rubric.label, value: rubric.value }))
+
+/**
+ * Подпись рубрики для показа — или `null`, если показывать нечего.
+ *
+ * ⚠️ Правило показа было написано ДВАЖДЫ (промт КАРМАНА #1173, замер 04.12):
+ * лента (`_components/PostCardList.tsx`) и страница материала
+ * (`news/[slug]/page.tsx`) одинаково проверяли «рубрика есть И известна» и
+ * одинаково рисовали бейдж. Правило, написанное дважды, разъезжается при
+ * первой же правке: например, неизвестная рубрика перестала бы прятаться в
+ * ленте, но осталась бы на странице материала.
+ *
+ * Теперь правило одно — здесь, а разметку бейджа рисует один компонент
+ * (`_components/RubricBadge.tsx`), который берёт подпись отсюда.
+ */
+export const rubricLabel = (rubric: string | null | undefined): string | null => {
+  if (!rubric) return null
+  return RUBRIC_LABEL[rubric] ?? null
+}

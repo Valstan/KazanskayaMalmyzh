@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { generatePayloadCookie } from 'payload'
@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 
 import { Users } from '../collections/Users'
 
+import { sourceFiles } from './testSupport'
 import { YEARS, yearsIndexDescription } from './years'
 
 import {
@@ -19,6 +20,7 @@ import {
   FEST_DATE_WEEKDAY,
   FEST_DATE_YEAR,
   FEST_THEME,
+  GALLERY_ATTRIBUTION,
   NEXT_FEST_YEAR,
   ORG_PHONE_CARNIVAL,
   ORG_PHONE_TRADE,
@@ -289,6 +291,44 @@ describe('источник официальной афиши — один адр
 
   it('адрес — тот же пост, что был (значение зафиксировано)', () => {
     expect(FEST_AFISHA_SOURCE_URL).toBe('https://vk.com/wall-217788511_5327')
+  })
+})
+
+// ── Подпись фотоархива оргкомитета: один текст, а не три копии (#1173) ────────
+//
+// ⚠️ ЧТО БЫЛО. Подпись источника снимков оргкомитета («Фотоархив оргкомитета
+// Ярмарки Казанской») была написана руками в ТРЁХ местах: константа в
+// `lib/galleryPhotos.ts` и дважды в `lib/years.ts` (подписи снимков 2024 года).
+// Тот же класс, что с телефонами (#905) и адресом афиши (#1081): факт,
+// написанный в нескольких копиях, разъезжается при первой же правке.
+//
+// Теперь подпись — одна константа (`lib/site.ts` → `GALLERY_ATTRIBUTION`),
+// и сторож ищет её копии по всему `src/`.
+//
+// ⚠️ ЧТО НАМЕРЕННО ОСТАЛОСЬ СВОИМ ТЕКСТОМ. Подпись на странице «История»
+// («Карнавальное шествие в историческом центре · фотоархив оргкомитета
+// Ярмарки Казанской») — часть предложения, написанная строчными; замена её на
+// константу с большой буквы изменила бы видимый вывод. Видимый вывод не
+// трогаем — это правило проекта, а не забывчивость.
+describe('подпись фотоархива оргкомитета — один источник', () => {
+  it('подпись не написана руками больше нигде', () => {
+    const SRC_ROOT = resolve(WEB_ROOT, 'src')
+    const allowed = resolve(SRC_ROOT, 'lib/site.ts')
+    const isComment = (line: string): boolean => /^\s*(\/\/|\/\*|\*|\{\/\*)/.test(line)
+    const offenders = sourceFiles(SRC_ROOT)
+      .filter((file) => file !== allowed)
+      .filter((file) =>
+        readFileSync(file, 'utf8')
+          .split(/\r?\n/)
+          .filter((line) => !isComment(line))
+          .some((line) => line.includes(GALLERY_ATTRIBUTION)),
+      )
+      .map((file) => relative(SRC_ROOT, file).split('\\').join('/'))
+    expect(offenders).toEqual([])
+  })
+
+  it('подпись — та же строка, что была (значение зафиксировано)', () => {
+    expect(GALLERY_ATTRIBUTION).toBe('Фотоархив оргкомитета Ярмарки Казанской')
   })
 })
 

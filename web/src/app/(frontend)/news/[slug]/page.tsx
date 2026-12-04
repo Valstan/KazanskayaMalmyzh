@@ -3,10 +3,10 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
 import { Hero } from '../../_components/Hero'
+import { RubricBadge } from '../../_components/RubricBadge'
 import { RichText } from '../../../../lib/RichText'
 import { findPostBySlug, mediaMapOf, postAddress, postDate, postGalleryPhotos } from '../../../../lib/posts'
 import { formatMoscowDate } from '../../../../lib/datetime'
-import { RUBRIC_LABEL } from '../../../../lib/rubrics'
 import type { Media } from '../../../../payload-types'
 
 export const dynamic = 'force-dynamic'
@@ -67,7 +67,10 @@ export default async function PostPage({ params }: Args) {
       <Hero image="malmyzh-lavka" kicker="Новости" title={post.title} decor="chronicle">
         <p className="post__meta">
           {date ? <time dateTime={date}>{formatMoscowDate(new Date(date))}</time> : null}
-          {post.rubric && RUBRIC_LABEL[post.rubric] ? <span className="post-card__rubric">{RUBRIC_LABEL[post.rubric]}</span> : null}
+          {/* Бейдж рубрики — общий компонент (`_components/RubricBadge.tsx`):
+              то же правило показа и та же разметка, что и в ленте
+              (промт КАРМАНА #1173). */}
+          <RubricBadge rubric={post.rubric} />
         </p>
       </Hero>
       <div className="wrap page-shell">

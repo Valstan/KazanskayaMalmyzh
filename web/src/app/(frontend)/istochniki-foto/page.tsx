@@ -1,8 +1,9 @@
 import type { Metadata } from 'next'
 
 import { IMAGE_CREDITS } from '../../../lib/imageCredits'
-import { GALLERY_ATTRIBUTION, uniqueCredits } from '../../../lib/galleryPhotos'
+import { uniqueCredits } from '../../../lib/galleryPhotos'
 import { Hero } from '../_components/Hero'
+import { GALLERY_ATTRIBUTION } from '../../../lib/site'
 import { YEARS } from '../../../lib/years'
 
 // /istochniki-foto — атрибуция свободных фотографий (Wikimedia Commons) одной

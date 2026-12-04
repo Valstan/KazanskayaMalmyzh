@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { GALLERY_ATTRIBUTION, galleryStories, storyRefCount, uniqueCredits } from './galleryPhotos'
+import { galleryStories, storyRefCount, uniqueCredits } from './galleryPhotos'
+import { GALLERY_ATTRIBUTION } from './site'
 
 describe('галерея историями', () => {
   const stories = galleryStories()

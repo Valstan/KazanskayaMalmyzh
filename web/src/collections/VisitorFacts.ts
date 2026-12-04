@@ -2,6 +2,7 @@ import type { CollectionConfig } from 'payload'
 
 import { ownRecordBySub } from '../access/ownRecord'
 import { payloadServerField } from '../access/payloadServerField'
+import { esaSubField } from '../fields/esaSub'
 
 // Факты о жителе (пилот #386, D-178): то, что человек назвал о себе ОДИН раз.
 //
@@ -45,21 +46,7 @@ export const VisitorFacts: CollectionConfig = {
     read: ownRecordBySub,
   },
   fields: [
-    {
-      name: 'esaSub',
-      type: 'text',
-      label: 'Идентификатор ЕСА (sub)',
-      required: true,
-      index: true,
-      admin: {
-        readOnly: true,
-        description: 'Непрозрачный идентификатор от ЕСА. Приходит только вместе с токеном.',
-      },
-      access: {
-        create: payloadServerField,
-        update: payloadServerField,
-      },
-    },
+    esaSubField(),
     {
       name: 'factKey',
       type: 'text',

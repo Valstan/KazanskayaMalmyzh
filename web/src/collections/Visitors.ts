@@ -3,6 +3,7 @@ import type { CollectionConfig } from 'payload'
 import { adminOnly } from '../access/adminOnly'
 import { ownRecordBySub } from '../access/ownRecord'
 import { payloadServerField } from '../access/payloadServerField'
+import { esaSubField } from '../fields/esaSub'
 
 // Посетители сайта (D-095, решение владельца 15.09): заявки на участие, фото в
 // галерею, подписка на новости, комментарии — все четыре сценария за входом.
@@ -45,25 +46,7 @@ export const Visitors: CollectionConfig = {
     update: ownRecordBySub,
   },
   fields: [
-    {
-      name: 'esaSub',
-      type: 'text',
-      label: 'Идентификатор ЕСА (sub)',
-      required: true,
-      unique: true,
-      index: true,
-      saveToJWT: true,
-      admin: {
-        readOnly: true,
-        description: 'Непрозрачный идентификатор от ЕСА. Приходит только вместе с токеном.',
-      },
-      access: {
-        // Ключ связи с входом: ни посетитель, ни редактор его не переписывают.
-        // Иначе можно было бы присвоить себе чужой `sub` и войти как чужой.
-        create: payloadServerField,
-        update: payloadServerField,
-      },
-    },
+    esaSubField({ unique: true, saveToJWT: true }),
     {
       name: 'displayName',
       type: 'text',

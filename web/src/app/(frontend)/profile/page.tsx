@@ -5,9 +5,9 @@ import { getPayload } from 'payload'
 import config from '@payload-config'
 
 import { Hero } from '../_components/Hero'
-import { ProfileFacts, type ProfileFactView, type ProfileQuestion } from './_components/ProfileFacts'
+import { ProfileFacts, type ProfileFactView } from './_components/ProfileFacts'
 import { publicProfile, readSessionFromRequest } from '../../../lib/auth/session'
-import { FACT_KEYS, FACT_SPECS, factProvenanceLabel, factValueLabel } from '../../../lib/facts'
+import { FACT_KEYS, FACT_SPECS, factProvenanceLabel, factValueLabel, type FactSpec } from '../../../lib/facts'
 import { loadFacts } from '../../../lib/profile'
 
 // /profile — «мой профиль» (пилот единого профиля жителя, #386, D-178).
@@ -85,18 +85,16 @@ export default async function ProfilePage({
   const facts = await loadFacts(payload, session.sub)
   const profile = publicProfile(session)
 
-  const questions: ProfileQuestion[] = FACT_KEYS.map((key) => {
-    const spec = FACT_SPECS[key]
-    return {
-      key,
-      label: spec.label,
-      hint: spec.hint,
-      type: spec.type,
-      ...(spec.options ? { options: spec.options } : {}),
-      ...(spec.min !== undefined ? { min: spec.min } : {}),
-      ...(spec.max !== undefined ? { max: spec.max } : {}),
-    }
-  })
+  // Вопросы — реестр как есть (`lib/facts.ts` → `FACT_SPECS`).
+  //
+  // ⚠️ БЫЛА ПЕРЕСБОРКА РУКАМИ (промт КАРМАНА #1173, замер 04.12): страница
+  // обходила реестр и собирала вопрос поле за полем (`label`, `hint`, `type`,
+  // `options`, `min`, `max`), а тип вопроса в компоненте был объявлен заново.
+  // То есть у одного вопроса было два типа и ещё одна ручная сборка поверх
+  // реестра: новое поле в реестре не дошло бы до формы молча.
+  //
+  // Теперь форма получает реестр как есть, а тип — один (`FactSpec`).
+  const questions: FactSpec[] = FACT_KEYS.map((key) => FACT_SPECS[key])
 
   const existing: ProfileFactView[] = facts
     .filter((fact) => FACT_KEYS.includes(fact.factKey as (typeof FACT_KEYS)[number]))
