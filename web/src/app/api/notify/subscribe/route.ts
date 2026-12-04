@@ -2,6 +2,11 @@ import { getPayload, ValidationError } from 'payload'
 import { NextResponse } from 'next/server'
 
 import config from '@payload-config'
+import {
+  SUBSCRIBER_SOURCE_FIELD,
+  SUBSCRIBER_STATUS_FIELD,
+  SUBSCRIBER_TOKEN_HASH_FIELD,
+} from '../../../../fields/subscribers'
 import { isUniqueViolation } from '../../../../lib/dbErrors'
 import { errorReason } from '../../../../lib/errors'
 import { readJsonBody } from '../../../../lib/jsonBody'
@@ -14,6 +19,7 @@ import {
   mintToken,
   normalizeEmail,
   restoreSubscriberToken,
+  SUBSCRIBER_SOURCE_SITE_FORM,
   takeThrottleSlot,
   type ThrottleStore,
 } from '../../../../lib/notify'
@@ -71,15 +77,23 @@ export async function POST(request: Request): Promise<NextResponse> {
       await payload.update({
         collection: 'subscribers',
         id: row.id,
-        data: { tokenHash },
+        data: { [SUBSCRIBER_TOKEN_HASH_FIELD]: tokenHash },
         overrideAccess: true,
       })
       rotatedId = row.id
-      previousTokenHash = row.tokenHash ?? null
+      previousTokenHash = row[SUBSCRIBER_TOKEN_HASH_FIELD] ?? null
     } else {
       const created = await payload.create({
         collection: 'subscribers',
-        data: { email, status: SUBSCRIBER_STATUS_PENDING, tokenHash, source: 'site-form' },
+        data: {
+          email,
+          // Имена полей — из общего места (`fields/subscribers.ts`), значения
+          // статуса и места формы — из своих владельцев (`lib/subscriberStatus.ts`,
+          // `lib/notify.ts` → `SUBSCRIBER_SOURCE_SITE_FORM`).
+          [SUBSCRIBER_STATUS_FIELD]: SUBSCRIBER_STATUS_PENDING,
+          [SUBSCRIBER_TOKEN_HASH_FIELD]: tokenHash,
+          [SUBSCRIBER_SOURCE_FIELD]: SUBSCRIBER_SOURCE_SITE_FORM,
+        },
         overrideAccess: true,
       })
       createdId = created.id
@@ -108,11 +122,11 @@ export async function POST(request: Request): Promise<NextResponse> {
     await payload.update({
       collection: 'subscribers',
       id: raced.id,
-      data: { tokenHash },
+      data: { [SUBSCRIBER_TOKEN_HASH_FIELD]: tokenHash },
       overrideAccess: true,
     })
     rotatedId = raced.id
-    previousTokenHash = raced.tokenHash ?? null
+    previousTokenHash = raced[SUBSCRIBER_TOKEN_HASH_FIELD] ?? null
   }
 
   try {

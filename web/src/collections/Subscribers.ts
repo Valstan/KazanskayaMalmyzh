@@ -2,6 +2,12 @@ import type { CollectionConfig } from 'payload'
 
 import { adminOnly } from '../access/adminOnly'
 import { adminOrEditor } from '../access/adminOrEditor'
+import {
+  subscriberSourceField,
+  subscriberStatusField,
+  subscriberTokenHashField,
+  SUBSCRIBER_STATUS_FIELD,
+} from '../fields/subscribers'
 import { emailFieldRule } from '../lib/notify'
 import { NEXT_FEST_YEAR } from '../lib/site'
 import {
@@ -30,7 +36,10 @@ export const Subscribers: CollectionConfig<'subscribers'> = {
     plural: 'Позвать на дату',
   },
   admin: {
-    defaultColumns: ['email', 'status', 'createdAt'],
+    // Имя поля статуса — из общего места (`fields/subscribers.ts`): колонка в
+    // админке ссылается на то же поле, что и сервер. `email` — именем руками:
+    // см. причину в `fields/subscribers.ts` (имя общее, а разъезд громкий).
+    defaultColumns: ['email', SUBSCRIBER_STATUS_FIELD, 'createdAt'],
     useAsTitle: 'email',
     description:
       `Почты для одного письма о дате Ярмарки ${NEXT_FEST_YEAR} года. Рассылка — вручную; после неё список удаляется.`,
@@ -55,34 +64,16 @@ export const Subscribers: CollectionConfig<'subscribers'> = {
       // записи 500-кой. Тип поля остаётся `email` — колонка в БД не меняется.
       validate: emailFieldRule,
     },
-    {
-      name: 'status',
-      type: 'select',
-      label: 'Статус',
+    subscriberStatusField({
       // Статус — из общего источника (`lib/subscriberStatus.ts`): раньше эти
       // значения были написаны руками тут, в `defaultValue` и в двух
       // маршрутах письма, и переименование опции в админке ломало подписку
       // и подтверждение (промт КАРМАНА #1129).
       defaultValue: SUBSCRIBER_STATUS_PENDING,
       options: SUBSCRIBER_STATUS_OPTIONS,
-      admin: { readOnly: true, description: 'Меняется только ссылками из писем.' },
-    },
-    {
-      name: 'tokenHash',
-      type: 'text',
-      label: 'Хэш токена',
-      required: true,
-      admin: {
-        readOnly: true,
-        description: 'SHA-256 токена из письма. Сам токен нигде не хранится.',
-      },
-    },
-    {
-      name: 'source',
-      type: 'text',
-      label: 'Откуда пришли',
-      admin: { readOnly: true, description: 'Место формы, например home-photoband.' },
-    },
+    }),
+    subscriberTokenHashField(),
+    subscriberSourceField(),
   ],
   timestamps: true,
 }

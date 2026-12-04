@@ -3,6 +3,10 @@ import { createHash, randomBytes } from 'node:crypto'
 // Только тип: рантайма не добавляет, файл по-прежнему проверяется тестами без БД.
 import type { Where } from 'payload'
 
+import {
+  SUBSCRIBER_TOKEN_HASH_FIELD,
+  type SubscriberFields,
+} from '../fields/subscribers'
 import { NEXT_FEST_YEAR } from './site'
 import { errorAsIs } from './errors'
 
@@ -12,6 +16,17 @@ import { errorAsIs } from './errors'
 
 // Ловушка для ботов: человек поле не видит и не заполняет, бот — заполняет.
 export const HONEYPOT_FIELD = 'company'
+
+/**
+ * Откуда пришли — ЗНАЧЕНИЕ поля «Откуда пришли» у строки подписчика.
+ *
+ * ⚠️ ЭТО ЗНАЧЕНИЕ, А НЕ ИМЯ ПОЛЯ. Имя поля — в общем месте
+ * (`fields/subscribers.ts` → `SUBSCRIBER_SOURCE_FIELD`); значение и имя — разные
+ * контракты (как `FACT_SOURCE_SELF` и имя поля факта). Раньше значение было
+ * написано руками в маршруте подписки, а имя поля — в объявлении коллекции, то
+ * есть написание места формы разъезжалось бы с объявлением молча.
+ */
+export const SUBSCRIBER_SOURCE_SITE_FORM = 'site-form'
 
 const EMAIL_MAX_LENGTH = 254
 
@@ -144,10 +159,7 @@ export const isTokenFormat = (token: string): boolean => /^[0-9a-f]{64}$/.test(t
 /** Строка подписчика в том виде, как её видят маршруты письма и подписки. */
 export type SubscriberRow = {
   id: string | number
-  status?: string | null
-  /** Хэш токена из письма — нужен для отката поворота (см. `restoreSubscriberToken`). */
-  tokenHash?: string | null
-}
+} & SubscriberFields
 
 /**
  * Минимум от payload, который нужен роутам письма: так логику можно проверить
@@ -193,12 +205,19 @@ export const findSubscriberWhere = async (
  *
  * Раньше поиск был написан одинаково в двух роутах (подтверждение и отписка) —
  * правка одного оставляла другой старым.
+ *
+ * ⚠️ Имя поля «Хэш токена» — из общего места (`fields/subscribers.ts` →
+ * `SUBSCRIBER_TOKEN_HASH_FIELD`): по этому имени ищется строка подписчика, то
+ * есть по нему работают ссылки из письма. Раньше имя было написано руками и
+ * в объявлении коллекции, и здесь, и в маршруте подписки — разъезд был
+ * МОЛЧАЛИВЫЙ: переименование поля не роняет сайт, а ссылки из писем просто
+ * перестают находить строку (промт КАРМАНА #1232).
  */
 export const findSubscriberByToken = async (
   finder: SubscriberFinder,
   token: string,
 ): Promise<SubscriberRow | undefined> =>
-  findSubscriberWhere(finder, { tokenHash: { equals: hashToken(token) } })
+  findSubscriberWhere(finder, { [SUBSCRIBER_TOKEN_HASH_FIELD]: { equals: hashToken(token) } })
 
 /**
  * Поиск подписчика по адресу — тем же правилом, что и по токену.
@@ -290,7 +309,7 @@ export type SubscriberUpdater = {
   update: (args: {
     collection: 'subscribers'
     id: string | number
-    data: { tokenHash: string }
+    data: { [SUBSCRIBER_TOKEN_HASH_FIELD]: string }
     overrideAccess: true
   }) => Promise<unknown>
 }
@@ -319,7 +338,7 @@ export const restoreSubscriberToken = async (
     await updater.update({
       collection: 'subscribers',
       id,
-      data: { tokenHash: previousTokenHash },
+      data: { [SUBSCRIBER_TOKEN_HASH_FIELD]: previousTokenHash },
       overrideAccess: true,
     })
     return true

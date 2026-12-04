@@ -8,6 +8,7 @@ import {
   VISITOR_FACT_VERIFIED_AT_FIELD,
   type VisitorFactFields,
 } from '../fields/visitorFacts'
+import { VISITOR_LAST_SEEN_FIELD } from '../fields/visitors'
 import { esaSubWhere } from './esaSub'
 import {
   FACT_SOURCE_SELF,
@@ -338,13 +339,13 @@ export type VisitorStore = {
   }) => Promise<{ docs: VisitorRow[] }>
   create: (args: {
     collection: 'visitors'
-    data: { [ESA_SUB_FIELD]: string; lastSeenAt: string }
+    data: { [ESA_SUB_FIELD]: string; [VISITOR_LAST_SEEN_FIELD]: string }
     overrideAccess: true
   }) => Promise<{ id: string | number }>
   update: (args: {
     collection: 'visitors'
     id: string | number
-    data: { lastSeenAt: string }
+    data: { [VISITOR_LAST_SEEN_FIELD]: string }
     overrideAccess: true
   }) => Promise<unknown>
 }
@@ -366,6 +367,20 @@ const findVisitor = async (
  * Запись посетителя: создать при первом входе, дальше — обновить «последний
  * вход».
  *
+ * ⚠️ ИМЯ ПОЛЯ — ИЗ ОБЩЕГО МЕСТА (`fields/visitors.ts` →
+ * `VISITOR_LAST_SEEN_FIELD`). Раньше имя поля «последний вход» было написано
+ * руками здесь (тело записи, тип стора) и в объявлении коллекции, и разъезд
+ * был МОЛЧАЛИВЫМ: поле не `required` и не участвует ни в одном отборе, то
+ * есть Payload тихо выбросил бы неизвестное свойство — отметка «последний
+ * вход» перестала бы обновляться (а по ней считается ретеншн), и ни ошибки,
+ * ни записи в журнале (промт КАРМАНА #1232).
+ *
+ * ⚠️ ПОЧЕМУ ПАРАМЕТР НАЗЫВАЕТСЯ `seenAt`, А НЕ `lastSeenAt`. `lastSeenAt` —
+ * ИМЯ ПОЛЯ, `seenAt` — ЗНАЧЕНИЕ (отметка времени). Разведение нужно не для
+ * красоты: пока имя поля и имя переменной совпадали, литерал поля жил в коде
+ * вперемешку с переменной, и сторож «имя поля руками не пишется» не мог
+ * отличить одно от другого.
+ *
  * ⚠️ ГОНКА. Идентификатор `esaSub` уникален (`collections/Visitors.ts`:
  * `unique: true`), а запись создаёт сервер в момент обмена кода на токен. Два
  * параллельных входа одного жителя (двойной клик, две вкладки, повтор запроса)
@@ -383,14 +398,14 @@ const findVisitor = async (
 export const touchVisitor = async (
   store: VisitorStore,
   sub: string,
-  lastSeenAt: string,
+  seenAt: string,
 ): Promise<void> => {
   const visitor = await findVisitor(store, sub)
   if (visitor) {
     await store.update({
       collection: 'visitors',
       id: visitor.id,
-      data: { lastSeenAt },
+      data: { [VISITOR_LAST_SEEN_FIELD]: seenAt },
       overrideAccess: true,
     })
     return
@@ -400,9 +415,10 @@ export const touchVisitor = async (
     await store.create({
       collection: 'visitors',
       data: {
-        // Имя поля — из общего места (`fields/esaSub.ts` → `ESA_SUB_FIELD`).
+        // Имена полей — из общих мест (`fields/esaSub.ts` → `ESA_SUB_FIELD`,
+        // `fields/visitors.ts` → `VISITOR_LAST_SEEN_FIELD`).
         [ESA_SUB_FIELD]: sub,
-        lastSeenAt,
+        [VISITOR_LAST_SEEN_FIELD]: seenAt,
       },
       overrideAccess: true,
     })
@@ -412,7 +428,7 @@ export const touchVisitor = async (
     await store.update({
       collection: 'visitors',
       id: raced.id,
-      data: { lastSeenAt },
+      data: { [VISITOR_LAST_SEEN_FIELD]: seenAt },
       overrideAccess: true,
     })
   }

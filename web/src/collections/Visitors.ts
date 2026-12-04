@@ -2,8 +2,12 @@ import type { CollectionConfig } from 'payload'
 
 import { adminOnly } from '../access/adminOnly'
 import { ownRecordBySub } from '../access/ownRecord'
-import { payloadServerField } from '../access/payloadServerField'
 import { ESA_SUB_FIELD, esaSubField } from '../fields/esaSub'
+import {
+  visitorLastSeenField,
+  visitorSubscribedField,
+  visitorUnsubscribedAtField,
+} from '../fields/visitors'
 
 // Посетители сайта (D-095, решение владельца 15.09): заявки на участие, фото в
 // галерею, подписка на новости, комментарии — все четыре сценария за входом.
@@ -80,33 +84,9 @@ export const Visitors: CollectionConfig = {
         },
       ],
     },
-    {
-      name: 'subscribed',
-      type: 'checkbox',
-      label: 'Подписан на новости',
-      defaultValue: false,
-      // Согласие на рассылку не выводится из факта входа: подписка и вход — разные
-      // вещи, и молчаливый переход одного в другое — самый частый способ испортить
-      // отношения с посетителем.
-      access: { update: payloadServerField },
-    },
-    {
-      name: 'unsubscribedAt',
-      type: 'date',
-      label: 'Отписка',
-      admin: {
-        readOnly: true,
-        description: 'Проставляется сервером, вручную не правится. Ретеншн — 12 месяцев с последнего входа.',
-      },
-      access: { update: payloadServerField },
-    },
-    {
-      name: 'lastSeenAt',
-      type: 'date',
-      label: 'Последний вход',
-      admin: { readOnly: true },
-      access: { update: payloadServerField },
-    },
+    visitorSubscribedField(),
+    visitorUnsubscribedAtField(),
+    visitorLastSeenField(),
   ],
   timestamps: true,
 }

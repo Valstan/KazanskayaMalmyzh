@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { VisitorFacts } from '../collections/VisitorFacts'
 import { payloadServerField } from '../access/payloadServerField'
 import { FACT_SOURCE_SELF } from '../lib/facts'
-import { sourceFiles, withoutComments } from '../lib/testSupport'
+import { sourceFiles, withoutComments, writesFieldName } from '../lib/testSupport'
 
 import { ESA_SUB_FIELD } from './esaSub'
 import {
@@ -55,22 +55,10 @@ const FACT_FIELD_NAMES = [
 /**
  * Написано ли в коде имя поля — как имя ПОЛЯ.
  *
- * Ловим три написания (копия правила может быть написана по-разному):
- *   • строкой — `'value'` / `"value"` (ключ объекта или элемент массива);
- *   • ключом объекта — `value: …` (в том числе в типах и в разборе аргументов);
- *   • сокращённой записью — `{ value }` / `{ value, … }`.
- *
- * Обращение к полю типизированного объекта (`row.factKey`, `fact.source`) под
- * правило НЕ подпадает: там имя проверяет компилятор, потому что тип строки
- * выведен из тех же констант (`fields/visitorFacts.ts` → `VisitorFactFields`).
+ * Правило — общее (`lib/testSupport.ts` → `writesFieldName`): раньше оно было
+ * написано в этом файле своей копией, а правило проверяют уже несколько
+ * сторожей — то есть копия правила разъезжалась бы при первой же правке.
  */
-const writesFieldName = (text: string, name: string): boolean => {
-  const code = withoutComments(text)
-  if (new RegExp(`['"]${name}['"]`).test(code)) return true
-  if (new RegExp(`(^|[{,\\s])${name}\\s*:`).test(code)) return true
-  if (new RegExp(`[{,]\\s*${name}\\s*[,}]`).test(code)) return true
-  return false
-}
 
 /** Файл читается как текст — без комментариев. */
 const codeOf = (file: string): string => withoutComments(readFileSync(file, 'utf8'))

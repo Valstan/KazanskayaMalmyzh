@@ -43,3 +43,31 @@ export const withoutComments = (text: string): string =>
     .split(/\r?\n/)
     .map((line) => line.replace(/\/\/.*$/, ''))
     .join('\n')
+
+/**
+ * Написано ли в коде имя поля — как имя ПОЛЯ.
+ *
+ * ⚠️ ПОЧЕМУ ОБЩИЙ (промт КАРМАНА #1232). Правило «имя поля руками не пишется»
+ * проверяют уже три сторожа (`fields/esaSub.test.ts`, `fields/visitorFacts.test.ts`
+ * и новые — `fields/visitors.test.ts`, `fields/subscribers.test.ts`), и раньше
+ * оно было написано в каждом стороже СВОЕЙ копией. Копия правила — тот же класс
+ * расхождения, что проект уже сводил к одному месту для правил проекта: правка
+ * правила обхода оставляла старые копии, и сторож проверял не то свойство, что
+ * думал.
+ *
+ * Ловим ТРИ написания (копия правила может быть написана по-разному):
+ *   • строкой — `'value'` / `"value"` (ключ объекта или элемент массива);
+ *   • ключом объекта — `value: …` (в том числе в типах и в разборе аргументов);
+ *   • сокращённой записью — `{ value }` / `{ value, … }`.
+ *
+ * Обращение к полю типизированного объекта (`row.factKey`, `fact.source`) под
+ * правило НЕ подпадает: там имя проверяет компилятор, потому что тип строки
+ * выведен из тех же констант (владелец имён полей).
+ */
+export const writesFieldName = (text: string, name: string): boolean => {
+  const code = withoutComments(text)
+  if (new RegExp(`['"]${name}['"]`).test(code)) return true
+  if (new RegExp(`(^|[{,\\s])${name}\\s*:`).test(code)) return true
+  if (new RegExp(`[{,]\\s*${name}\\s*[,}]`).test(code)) return true
+  return false
+}
