@@ -87,18 +87,18 @@ describe('подпись под фактом', () => {
 
 describe('спросить один раз', () => {
   it('в форме только то, чего ещё нет', () => {
-    const missing = missingFactKeys([{ factKey: 'benefit_category' }])
+    const missing = missingFactKeys([{ key: 'benefit_category' }])
     expect(missing).not.toContain('benefit_category')
     expect(missing).toContain('children_count')
   })
 
   it('если всё спрошено — вопросов нет', () => {
-    const missing = missingFactKeys(FACT_KEYS.map((factKey) => ({ factKey })))
+    const missing = missingFactKeys(FACT_KEYS.map((key) => ({ key })))
     expect(missing).toEqual([])
   })
 
   it('чужая запись не считается нашим фактом', () => {
-    expect(missingFactKeys([{ factKey: 'что-то' }])).toEqual(FACT_KEYS)
+    expect(missingFactKeys([{ key: 'что-то' }])).toEqual(FACT_KEYS)
   })
 })
 

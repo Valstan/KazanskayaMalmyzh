@@ -109,9 +109,10 @@ export function ProfileFacts({
   const [state, setState] = useState<'idle' | 'saving' | { error: string }>('idle')
 
   // «Спросить один раз»: недостающие вопросы — из канонического реестра.
-  const missingKeys = new Set<string>(
-    missingFactKeys(existing.map((fact) => ({ factKey: fact.key }))),
-  )
+  // Функция спрашивает о ВОПРОСАХ, а не о строках базы: слой вида отдаёт свои
+  // ключи как есть, и имя поля коллекции `visitor-facts` здесь не встречается
+  // вовсе (промт КАРМАНА #1211, хвост раунда).
+  const missingKeys = new Set<string>(missingFactKeys(existing))
   const missing = questions.filter((question) => missingKeys.has(question.key))
 
   const save = async (key: string, value: string) => {

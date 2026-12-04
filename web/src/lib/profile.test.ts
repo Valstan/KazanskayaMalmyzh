@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { VisitorFacts } from '../collections/VisitorFacts'
 import { ESA_SUB_FIELD } from '../fields/esaSub'
 
 import {
@@ -331,6 +332,8 @@ describe('имя поля идентификатора ЕСА — из обще�
     expect(created).toHaveLength(1)
     expect(created[0]![ESA_SUB_FIELD]).toBe('sub-1')
     // Набор полей — прежний: значение, вопрос, источник, подтверждение.
+    // Имена — литералами: это «пин» контракта (переименование поля валит
+    // тест), а не рукописная копия в рантайме.
     expect(Object.keys(created[0]!).sort()).toEqual(
       [ESA_SUB_FIELD, 'factKey', 'value', 'source', 'verifiedAt'].sort(),
     )
@@ -342,5 +345,66 @@ describe('имя поля идентификатора ЕСА — из обще�
     expect(created).toHaveLength(1)
     expect(created[0]![ESA_SUB_FIELD]).toBe('sub-1')
     expect(Object.keys(created[0]!).sort()).toEqual([ESA_SUB_FIELD, 'lastSeenAt'].sort())
+  })
+})
+
+// ── Поля факта — из общего места ─────────────────────────────────────────────
+//
+// ⚠️ (промт КАРМАНА #1211, хвост раунда, замер 04.12). Имена полей факта
+// (`factKey`, `value`, `source`, `verifiedAt`) — КОНТРАКТ, а не оформление:
+// сервер кладёт в них значения, коллекция объявляет их, код читает по имени.
+// Раньше имя поля было написано руками и в коллекции, и в рантайме, и разъезд
+// был МОЛЧАЛИВЫМ: вопрос пропадал из профиля, значение открывалось пустым, а
+// подпись «подтверждено» превращалась в «по вашим данным».
+
+describe('поля факта — из общего места', () => {
+  const recorder = () => {
+    const created: Record<string, unknown>[] = []
+    return {
+      created,
+      store: {
+        find: async () => ({ docs: [] }),
+        create: async (args: { data: Record<string, unknown> }) => {
+          created.push(args.data)
+          return { id: 1 }
+        },
+        update: async () => ({}),
+        delete: async () => ({}),
+      },
+    }
+  }
+
+  it('сервер пишет ровно те поля, что объявлены в коллекции', async () => {
+    // ⚠️ Проверка НЕ по написанию, а по смыслу: сервер кладёт в строку ровно те
+    // поля, которые объявлены в коллекции `visitor-facts`. Переименование
+    // поля в одном месте (объявление или рантайм) разъезжается здесь — то есть
+    // расхождение видно, а не молчит. Работает, потому что имена полей и их
+    // объявления взяты из одного модуля (`fields/visitorFacts.ts`).
+    const { created, store } = recorder()
+    await upsertFact(store as never, 'sub-1', { key: 'children_count', value: 3 })
+    const declared = (VisitorFacts.fields as { name?: string }[]).map((f) => f.name)
+    expect(Object.keys(created[0]!).sort()).toEqual(declared.filter(Boolean).sort())
+  })
+
+  it('отбор строк фактов — тот же фильтр, что и до раунда', async () => {
+    // Побайтная сверка «старое vs новое»: фильтр, который уходит в базу. До
+    // раунда он был написан руками, теперь то же самое — но имя поля взято из
+    // общего места. Точное равенство, а не `contains`: подстрока в фильтре —
+    // ровно тот класс, где фильтр целиком не ловит и запрос молча уходит в
+    // «ничего не нашлось».
+    const seen: unknown[] = []
+    const store = {
+      find: async (args: { where?: unknown }) => {
+        seen.push(args.where)
+        return { docs: [] }
+      },
+      create: async () => ({ id: 1 }),
+      update: async () => ({}),
+      delete: async () => ({}),
+    }
+    await upsertFact(store as never, 'sub-1', { key: 'children_count', value: 3 })
+    expect(seen[0]).toEqual({
+      and: [{ esaSub: { equals: 'sub-1' } }, { factKey: { equals: 'children_count' } }],
+    })
   })
 })
