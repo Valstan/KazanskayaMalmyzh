@@ -3,7 +3,8 @@ import React from 'react'
 
 import { type PostCard } from '../../../lib/posts'
 import { formatMoscowDate } from '../../../lib/datetime'
-import { RUBRIC_LABEL } from '../../../lib/rubrics'
+
+import { RubricBadge } from './RubricBadge'
 
 // Карточки новостей: лента /news и блок «Новости» на главной.
 export function PostCardList({ posts, heading = 'h2' }: { posts: PostCard[]; heading?: 'h2' | 'h3' }) {
@@ -21,7 +22,10 @@ export function PostCardList({ posts, heading = 'h2' }: { posts: PostCard[]; hea
           <div className="post-card__body">
             <p className="post-card__meta">
               {p.date ? <time dateTime={p.date}>{formatMoscowDate(new Date(p.date))}</time> : null}
-              {p.rubric && RUBRIC_LABEL[p.rubric] ? <span className="post-card__rubric">{RUBRIC_LABEL[p.rubric]}</span> : null}
+              {/* Бейдж рубрики — общий компонент (`_components/RubricBadge.tsx`):
+                  правило показа и разметка — одни и те же, что и на странице
+                  материала (промт КАРМАНА #1173). */}
+              <RubricBadge rubric={p.rubric} />
             </p>
             <H className="post-card__title">
               <Link href={`/news/${encodeURIComponent(p.slug)}`}>{p.title}</Link>

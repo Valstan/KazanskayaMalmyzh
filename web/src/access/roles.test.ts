@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
+
+import { sourceFiles } from '../lib/testSupport'
 
 import { adminOnly } from './adminOnly'
 import { adminOrEditor } from './adminOrEditor'
@@ -50,12 +52,77 @@ describe('роль пользователя — одно правило', () => 
 })
 
 describe('сторож: своя копия проверки роли не появилась', () => {
-  it('в access/ проверка роли — только через roles.ts', () => {
-    const accessDir = dirname(fileURLToPath(import.meta.url))
-    const offenders = ['adminOnly.ts', 'adminOrEditor.ts', 'adminOrSelf.ts', 'anyone.ts', 'ownRecord.ts', 'payloadServerField.ts']
-      .map((name) => resolve(accessDir, name))
+  // ⚠️ ПОЧЕМУ ОБХОД ВСЕГО ПРОЕКТА, А НЕ КАТАЛОГА access/ (промт КАРМАНА #1173,
+  // замер 04.12). Сторож был написан на ШЕСТЬ файлов каталога `access/` — то
+  // есть он проверял ровно то место, где копий и не было. А копии жили в
+  // другом файле: `collections/Users.ts` — правило «кто может в админку» и
+  // правило «кто может менять роли» были написаны там руками.
+  //
+  // Итог прежней проверки — ЛОЖНЫЙ ЗЕЛЁНЫЙ: правило «проверка роли — одно
+  // правило (`roles.ts` → `hasRole`)» в проекте нарушалось дважды, а сторож
+  // рапортовал «нарушений нет». Это ровно тот класс «ошибка, которую глотают
+  // молча»: зелёный отчёт при красном факте.
+  //
+  // Теперь обход — весь `src/` (`lib/testSupport.ts` → `sourceFiles`), и
+  // разрешён ровно один файл: сам `access/roles.ts` — правило.
+  it('во всём проекте проверка роли — только через roles.ts', () => {
+    const SRC_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+    const allowed = resolve(SRC_ROOT, 'access/roles.ts')
+    const offenders = sourceFiles(SRC_ROOT)
+      .filter((file) => file !== allowed)
       .filter((file) => /roles\.includes\s*\(/.test(readFileSync(file, 'utf8')))
-      .map((file) => file.split('\\').pop())
+      .map((file) => relative(SRC_ROOT, file).split('\\').join('/'))
     expect(offenders).toEqual([])
+  })
+})
+
+// ⚠️ ПОБАЙТОВАЯ СВЕРКА ПОВЕДЕНИЯ (промт КАРМАНА #1173).
+//
+// Замена двух рукописных проверок роли в `collections/Users.ts` на общее
+// правило `hasRole` обязана дать ТОТ ЖЕ ответ на КАЖДОМ входе — иначе это
+// не «безопасное обслуживание», а смена прав. Ниже — обе прежние формулы
+// (как они были написаны руками) и новое правило; сравнение идёт по всему
+// набору входов, а не по паре примеров.
+//
+// Формулы «как было» — сняты дословно из `collections/Users.ts` до правки.
+const legacyAdminAccess = (user: { roles?: unknown } | null): boolean =>
+  Boolean(
+    user &&
+      Array.isArray(user.roles) &&
+      (user.roles.includes('admin') || user.roles.includes('editor')),
+  )
+
+const legacyRolesUpdate = (user: { roles?: unknown } | null): boolean =>
+  Boolean(user && Array.isArray(user.roles) && user.roles.includes('admin'))
+
+describe('замена копий проверки роли не меняет ответ', () => {
+  const users: ({ roles?: unknown } | null)[] = [
+    null,
+    undefined as unknown as { roles?: unknown },
+    {},
+    { roles: [] },
+    { roles: 'admin' },
+    { roles: 'editor' },
+    { roles: ['admin'] },
+    { roles: ['editor'] },
+    { roles: ['viewer'] },
+    { roles: ['admin', 'editor'] },
+    { roles: ['editor', 'admin'] },
+    { roles: ['viewer', 'admin'] },
+    { roles: ['viewer', 'editor'] },
+    { roles: [null] },
+    { roles: ['ADMIN'] },
+  ]
+
+  it('«кто может в админку»: прежняя формула и adminOrEditor совпадают', () => {
+    for (const user of users) {
+      expect(adminOrEditor(asUser(user?.roles))).toBe(legacyAdminAccess(user ?? null))
+    }
+  })
+
+  it('«кто может менять роли»: прежняя формула и hasRole совпадают', () => {
+    for (const user of users) {
+      expect(hasRole(user ?? null, 'admin')).toBe(legacyRolesUpdate(user ?? null))
+    }
   })
 })

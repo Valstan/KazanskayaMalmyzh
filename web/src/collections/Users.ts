@@ -2,6 +2,7 @@ import type { CollectionConfig } from 'payload'
 
 import { adminOnly } from '../access/adminOnly'
 import { adminOrSelf } from '../access/adminOrSelf'
+import { hasRole } from '../access/roles'
 import { SITE_URL } from '../lib/site'
 
 export const Users: CollectionConfig = {
@@ -12,12 +13,21 @@ export const Users: CollectionConfig = {
   },
   access: {
     // Кто может войти в админку: персонал (админ + редактор-организатор).
-    admin: ({ req: { user } }) =>
-      Boolean(
-        user &&
-          Array.isArray(user.roles) &&
-          (user.roles.includes('admin') || user.roles.includes('editor')),
-      ),
+    //
+    // ⚠️ ПРОМТ КАРМАНА #1173. Раньше здесь стояла своя копия проверки роли:
+    // руками написанное «роль — админ ИЛИ редактор», размазанное по
+    // `user.roles` — то есть ровно то, что делает `adminOrEditor`, но на
+    //писанное рядом. Правило доступа — это граница («кому и на каких условиях
+    // доступен результат»), а граница, написанная в нескольких местах,
+    // разъезжается при первой же правке. Теперь — общее правило
+    // `access/roles.ts` → `hasRole`.
+    //
+    // ⚠️ ПОЧЕМУ НЕ `adminOrEditor` ЦЕЛИКОМ. Право «кто может в админку» у
+    // Payload имеет иную подпись, чем правило доступа коллекции: оно
+    // обязано вернуть именно `boolean`, а `Access` может вернуть и `Where`.
+    // Поэтому берём ТО ЖЕ общее правило (`hasRole`), но в форме, которую
+    // Payload здесь ждёт. Проверка роли — по-прежнему одна.
+    admin: ({ req: { user } }) => hasRole(user, 'admin', 'editor'),
     create: adminOnly,
     delete: adminOnly,
     read: adminOrSelf,
@@ -78,8 +88,11 @@ export const Users: CollectionConfig = {
       ],
       access: {
         // Менять роли может только админ (защита от самоповышения привилегий).
-        update: ({ req: { user } }) =>
-          Boolean(user && Array.isArray(user.roles) && user.roles.includes('admin')),
+        //
+        // ⚠️ ПРОМТ КАРМАНА #1173: и здесь была своя копия проверки роли —
+        // руками написанное «роль — админ», вторая копия в том же файле. Теперь
+        // — общее правило `access/roles.ts` → `hasRole`.
+        update: ({ req: { user } }) => hasRole(user, 'admin'),
       },
     },
   ],

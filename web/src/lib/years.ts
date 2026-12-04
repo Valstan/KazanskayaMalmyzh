@@ -4,7 +4,13 @@
 // источника). Фото — только с правами: фотоархив оргкомитета (owner) или посты
 // открытых пабликов с атрибуцией пост-источника. ⚠️ Не добавлять факты без источника.
 
-import { FEST_AFISHA_SOURCE_URL, ORG_PHONE_CARNIVAL, ORG_PHONE_TRADE, phoneLabelAscii } from './site'
+import {
+  FEST_AFISHA_SOURCE_URL,
+  GALLERY_ATTRIBUTION,
+  ORG_PHONE_CARNIVAL,
+  ORG_PHONE_TRADE,
+  phoneLabelAscii,
+} from './site'
 
 export type YearPhoto = {
   /** Файл web/public/years/<src>.jpg */
@@ -106,13 +112,13 @@ const YEARS_RAW: YearInfo[] = [
         src: 'y2024-1',
         alt: 'Костюмированное шествие 2024 года у Богоявленского собора',
         caption: 'Шествие у Богоявленского собора',
-        credit: { label: 'Фотоархив оргкомитета Ярмарки Казанской', url: null },
+        credit: { label: GALLERY_ATTRIBUTION, url: null },
       },
       {
         src: 'y2024-2',
         alt: 'Делегации с транспарантами на сцене стадиона',
         caption: 'Делегации на сцене',
-        credit: { label: 'Фотоархив оргкомитета Ярмарки Казанской', url: null },
+        credit: { label: GALLERY_ATTRIBUTION, url: null },
       },
     ],
     sources: [
