@@ -2,7 +2,8 @@ import type { CollectionConfig } from 'payload'
 
 import { ownRecordBySub } from '../access/ownRecord'
 import { payloadServerField } from '../access/payloadServerField'
-import { esaSubField } from '../fields/esaSub'
+import { ESA_SUB_FIELD, esaSubField } from '../fields/esaSub'
+import { FACT_SOURCE_SELF } from '../lib/facts'
 
 // Факты о жителе (пилот #386, D-178): то, что человек назвал о себе ОДИН раз.
 //
@@ -29,7 +30,9 @@ export const VisitorFacts: CollectionConfig = {
     plural: 'Факты о жителях',
   },
   admin: {
-    defaultColumns: ['esaSub', 'factKey', 'value', 'source', 'updatedAt'],
+    // Имя поля — из общего места (`fields/esaSub.ts` → `ESA_SUB_FIELD`): это
+    // контракт, и колонка в админке ссылается на то же поле, что и сервер.
+    defaultColumns: [ESA_SUB_FIELD, 'factKey', 'value', 'source', 'updatedAt'],
     useAsTitle: 'factKey',
     description:
       'Что житель назвал о себе. Источник — `self` (сам), `doc:<ref>` или `import:<ref>`. Не правьте source и verifiedAt вручную: подтвердить факт может только источник.',
@@ -77,7 +80,13 @@ export const VisitorFacts: CollectionConfig = {
       type: 'text',
       label: 'Источник',
       required: true,
-      defaultValue: 'self',
+      // ⚠️ ЗНАЧЕНИЕ — ИЗ ОБЩЕГО МЕСТА (`lib/facts.ts` → `FACT_SOURCE_SELF`).
+      // Раньше оно было написано руками, и разъезд копий был МОЛЧАЛИВЫЙ:
+      // `factProvenanceLabel` различает «по вашим данным» и «источник не
+      // указан» РОВНО по этому значению, — то есть запись с прежним значением
+      // получила бы подпись «источник не указан» вместо «по вашим данным»,
+      // и человек увидел бы неверную подпись о своих же данных.
+      defaultValue: FACT_SOURCE_SELF,
       admin: {
         readOnly: true,
         description: "`self` — житель назвал сам; `doc:<ref>` — документ; `import:<ref>` — ведомство.",

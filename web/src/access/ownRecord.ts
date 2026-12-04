@@ -1,6 +1,7 @@
 import type { Access } from 'payload'
 
 import { readSessionFromRequest } from '../lib/auth/session'
+import { esaSubWhere } from '../lib/esaSub'
 
 // Доступ посетителя к своей записи — по `sub` из подписанной сессии, а не по
 // ролям Payload и не по переданному полю.
@@ -23,12 +24,16 @@ import { readSessionFromRequest } from '../lib/auth/session'
 // Возвращаем ТОЧНОЕ равенство по `esaSub`, а не `contains`/`like`: подстрока в
 // фильтре — это ровно тот класс, где фильтр целиком не ловит и запрос молча
 // уходит в «ничего не нашлось».
+//
+// ⚠️ ИМЯ ПОЛЯ — ИЗ ОБЩЕГО МЕСТА (промт КАРМАНА #1211, замер 04.12). Здесь имя
+// поля было написано руками, хотя константа `ESA_SUB_FIELD` уже была (её
+// завёл раунд #1173, объявив поле в обеих коллекциях). Разъезд МОЛЧАЛИВЫЙ:
+// переименуй поле — и правило продолжит фильтровать по старому имени, то
+// есть посетитель просто перестанет видеть свою запись. Теперь условие
+// «запись по идентификатору ЕСА» — одно правило (`lib/esaSub.ts` →
+// `esaSubWhere`), а сторож не даёт рукописной копии вернуться.
 export const ownRecordBySub: Access = ({ req }) => {
   const session = readSessionFromRequest(req)
   if (!session) return false
-  return {
-    esaSub: {
-      equals: session.sub,
-    },
-  }
+  return esaSubWhere(session.sub)
 }

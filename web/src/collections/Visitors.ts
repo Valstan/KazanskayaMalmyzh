@@ -3,7 +3,7 @@ import type { CollectionConfig } from 'payload'
 import { adminOnly } from '../access/adminOnly'
 import { ownRecordBySub } from '../access/ownRecord'
 import { payloadServerField } from '../access/payloadServerField'
-import { esaSubField } from '../fields/esaSub'
+import { ESA_SUB_FIELD, esaSubField } from '../fields/esaSub'
 
 // Посетители сайта (D-095, решение владельца 15.09): заявки на участие, фото в
 // галерею, подписка на новости, комментарии — все четыре сценария за входом.
@@ -29,7 +29,9 @@ export const Visitors: CollectionConfig = {
     plural: 'Посетители',
   },
   admin: {
-    defaultColumns: ['esaSub', 'displayName', 'createdAt', 'updatedAt'],
+    // Имя поля — из общего места (`fields/esaSub.ts` → `ESA_SUB_FIELD`): это
+    // контракт, и колонка в админке ссылается на то же поле, что и сервер.
+    defaultColumns: [ESA_SUB_FIELD, 'displayName', 'createdAt', 'updatedAt'],
     useAsTitle: 'displayName',
     description:
       'Записи посетителей. Идентификатор — sub ЕСА, паролей у сайта нет. Не правьте esaSub вручную: это ключ связи с входом.',

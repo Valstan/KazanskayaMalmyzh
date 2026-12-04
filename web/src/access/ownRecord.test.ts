@@ -28,6 +28,7 @@ import { createHmac } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { SESSION_COOKIE, sealSession, sessionFromClaims } from '../lib/auth/session'
+import { ESA_SUB_FIELD } from '../fields/esaSub'
 import { ownRecordBySub } from './ownRecord'
 
 const PAYLOAD_SECRET = 'access-test-payload-secret'
@@ -152,5 +153,34 @@ describe('посетитель читает и правит только сво�
     expect(ownRecordBySub({ req: cookieReq(sealSession(claims, 'wrong-secret')) } as never)).toBe(
       false,
     )
+  })
+
+  // ⚠️ ИМЯ ПОЛЯ — ИЗ ОБЩЕГО МЕСТА (промт КАРМАНА #1211, замер 04.12). Раньше
+  // правило фильтровало по имени поля, написанному руками, хотя константа
+  // `ESA_SUB_FIELD` уже была (её завёл раунд #1173, объявив поле в обеих
+  // коллекциях). Расхождение МОЛЧАЛИВОЕ: переименуй поле — и правило продолжит
+  // фильтровать по старому имени, то есть посетитель просто перестанет видеть
+  // свою запись.
+  it('в фильтре — ровно одно поле, и оно из общего места', () => {
+    const filter = ownRecordBySub({ req: cookieReq(goodSession()) } as never) as Record<
+      string,
+      unknown
+    >
+    expect(Object.keys(filter)).toEqual([ESA_SUB_FIELD])
+  })
+
+  // Побайтная сверка: замена рукописного фильтра на общее правило
+  // (`lib/esaSub.ts` → `esaSubWhere`) обязана дать ТОТ ЖЕ объект на каждом
+  // входе — иначе это не «безопасное обслуживание», а смена прав.
+  //
+  // ⚠️ Пустой `sub` в списке НЕ стоит: он отбрасывается ещё раньше — при
+  // разборе сессии (`lib/auth/session.ts` → `openSession`: пустой `sub` не даёт
+  // сессии), то есть до фильтра дело не доходит и ответ — `false`. Это
+  // прежнее поведение, и правка его не трогает.
+  it('«как было» — фильтр, собранный руками, даёт тот же ответ', () => {
+    const legacy = (sub: string) => ({ esaSub: { equals: sub } })
+    for (const sub of ['esa-user-123', 'sub с пробелом', 'юникод-идентификатор', '123']) {
+      expect(ownRecordBySub({ req: cookieReq(goodSession(sub)) } as never)).toEqual(legacy(sub))
+    }
   })
 })

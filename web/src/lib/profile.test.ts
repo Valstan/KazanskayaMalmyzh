@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { ESA_SUB_FIELD } from '../fields/esaSub'
+
 import {
   collapseFacts,
   deleteProfileOutcome,
@@ -291,5 +293,54 @@ describe('deleteProfileOutcome — отказ не должен выглядет
     const outcome = deleteProfileOutcome(500)
     expect(outcome.deleted).toBe(false)
     if (!outcome.deleted) expect(outcome.error.length).toBeGreaterThan(0)
+  })
+})
+
+// ── Имя поля идентификатора ЕСА — из общего места ───────────────────────────
+//
+// ⚠️ (промт КАРМАНА #1211, замер 04.12). Имя поля идентификатора — КОНТРАКТ:
+// сервер кладёт в него значение `sub` при обмене кода на токен ЕСА, а правило
+// доступа («своя запись по `sub`») фильтрует по тому же полю. Раньше имя поля
+// было написано руками ещё в шести местах рантайма, и разъезд с объявлением
+// был МОЛЧАЛИВЫЙ: переименуй поле — и посетитель просто перестанет видеть свою
+// запись (ни ошибки, ни записи в журнале).
+//
+// Проверяем ФАКТ: сервер кладёт значение под тем именем, которое объявлено
+// полем (`fields/esaSub.ts` → `ESA_SUB_FIELD`), и набор полей — прежний.
+
+describe('имя поля идентификатора ЕСА — из общего места', () => {
+  const recorder = () => {
+    const created: Record<string, unknown>[] = []
+    return {
+      created,
+      store: {
+        find: async () => ({ docs: [] }),
+        create: async (args: { data: Record<string, unknown> }) => {
+          created.push(args.data)
+          return { id: 1 }
+        },
+        update: async () => ({}),
+        delete: async () => ({}),
+      },
+    }
+  }
+
+  it('запись факта кладёт значение под именем поля', async () => {
+    const { created, store } = recorder()
+    await upsertFact(store as never, 'sub-1', { key: 'children_count', value: 3 })
+    expect(created).toHaveLength(1)
+    expect(created[0]![ESA_SUB_FIELD]).toBe('sub-1')
+    // Набор полей — прежний: значение, вопрос, источник, подтверждение.
+    expect(Object.keys(created[0]!).sort()).toEqual(
+      [ESA_SUB_FIELD, 'factKey', 'value', 'source', 'verifiedAt'].sort(),
+    )
+  })
+
+  it('запись посетителя кладёт значение под именем поля', async () => {
+    const { created, store } = recorder()
+    await touchVisitor(store as never, 'sub-1', '2026-12-01T10:00:00.000Z')
+    expect(created).toHaveLength(1)
+    expect(created[0]![ESA_SUB_FIELD]).toBe('sub-1')
+    expect(Object.keys(created[0]!).sort()).toEqual([ESA_SUB_FIELD, 'lastSeenAt'].sort())
   })
 })

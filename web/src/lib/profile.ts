@@ -1,6 +1,7 @@
 import type { Payload, Where } from 'payload'
 
 import { ESA_SUB_FIELD } from '../fields/esaSub'
+import { esaSubWhere } from './esaSub'
 import { FACT_SOURCE_SELF, isFactKey, validateFactValue, type FactKey } from './facts'
 
 // ── Профиль жителя: чтение и запись фактов ───────────────────────────────────
@@ -8,10 +9,24 @@ import { FACT_SOURCE_SELF, isFactKey, validateFactValue, type FactKey } from './
 // Факты живут здесь, в проекте (пилот #386, D-178). Правила записи — здесь же,
 // потому что «кто и как спрашивает» — это решение проекта, а не коллекции:
 // закрытый набор вопросов живёт в `lib/facts.ts`.
+//
+// ⚠️ ИМЕНА ПОЛЕЙ — КОНТРАКТЫ, И БЕРУТСЯ ИЗ ОБЩИХ МЕСТ (промт КАРМАНА #1211,
+// замер 04.12). Имя поля идентификатора ЕСА — `ESA_SUB_FIELD` (объявление:
+// `fields/esaSub.ts`), условие «запись по идентификатору» — `esaSubWhere`
+// (`lib/esaSub.ts`). Раньше имя поля было написано руками в шести местах
+// этого модуля и в правиле доступа (`access/ownRecord.ts`), и разъезд с
+// объявлением был МОЛЧАЛИВЫМ: переименуй поле — и посетитель просто перестанет
+// видеть свою запись.
+//
+// ⚠️ ПОЧЕМУ ПАРАМЕТР НАЗЫВАЕТСЯ `sub`, А НЕ `esaSub`. `esaSub` — ИМЯ ПОЛЯ,
+// `sub` — ЗНАЧЕНИЕ (идентификатор ЕСА из токена). Разведение нужно не для
+// красоты: пока имя поля и имя переменной совпадали, литерал поля жил в коде
+// вперемешку с переменной, и сторож «имя поля руками не пишется» не мог
+// отличить одно от другого.
 
 export type VisitorFactRow = {
   id: string | number
-  esaSub: string
+  [ESA_SUB_FIELD]: string
   factKey: string
   value: string
   source?: string | null
@@ -72,8 +87,8 @@ export const collapseFacts = (rows: VisitorFactRow[]): VisitorFactRow[] => {
  *
  * Теперь отбор один — здесь, а потребители берут его.
  */
-const factRowsWhere = (esaSub: string, factKey?: FactKey): Where => {
-  const own = { [ESA_SUB_FIELD]: { equals: esaSub } }
+const factRowsWhere = (sub: string, factKey?: FactKey): Where => {
+  const own = esaSubWhere(sub)
   if (!factKey) return own
   return { and: [own, { factKey: { equals: factKey } }] }
 }
@@ -87,12 +102,12 @@ const factRowsWhere = (esaSub: string, factKey?: FactKey): Where => {
  */
 const findFactRows = async (
   payload: Payload,
-  esaSub: string,
+  sub: string,
   factKey?: FactKey,
 ): Promise<VisitorFactRow[]> => {
   const found = await payload.find({
     collection: 'visitor-facts',
-    where: factRowsWhere(esaSub, factKey),
+    where: factRowsWhere(sub, factKey),
     // Не одна строка: поймать дубли, оставшиеся от гонки, и свести их к одной.
     limit: factKey ? 50 : 200,
     ...(factKey ? {} : { sort: 'factKey' }),
@@ -162,7 +177,7 @@ const withFactWriteLock = async <T>(lockKey: string, run: () => Promise<T>): Pro
  */
 export const upsertFact = async (
   payload: Payload,
-  esaSub: string,
+  sub: string,
   input: FactInput,
 ): Promise<FactWriteResult> => {
   if (!isFactKey(input.key)) return { ok: false, error: 'неизвестный вопрос' }
@@ -173,8 +188,8 @@ export const upsertFact = async (
 
   // Запись одного вопроса — по очереди (см. `withFactWriteLock`): иначе две
   // параллельные записи создают две строки на один факт.
-  return withFactWriteLock(`${esaSub}::${key}`, async () => {
-    const rows = await findFactRows(payload, esaSub, key)
+  return withFactWriteLock(`${sub}::${key}`, async () => {
+    const rows = await findFactRows(payload, sub, key)
 
     const data = {
       value: checked.value,
@@ -202,7 +217,8 @@ export const upsertFact = async (
       await payload.create({
         collection: 'visitor-facts',
         data: {
-          esaSub,
+          // Имя поля — из общего места (`fields/esaSub.ts` → `ESA_SUB_FIELD`).
+          [ESA_SUB_FIELD]: sub,
           factKey: key,
           ...data,
         },
@@ -215,8 +231,8 @@ export const upsertFact = async (
 }
 
 /** Все факты жителя — по `sub`, без чужих. Дубли одного вопроса — одна строка. */
-export const loadFacts = async (payload: Payload, esaSub: string): Promise<VisitorFactRow[]> =>
-  collapseFacts(await findFactRows(payload, esaSub))
+export const loadFacts = async (payload: Payload, sub: string): Promise<VisitorFactRow[]> =>
+  collapseFacts(await findFactRows(payload, sub))
 
 /**
  * Удаление профиля: факты и запись посетителя. Порядок именно такой — сначала
@@ -227,8 +243,8 @@ export const loadFacts = async (payload: Payload, esaSub: string): Promise<Visit
  * ⚠️ Факты берутся БЕЗ свёртки: удалить надо все строки, включая дубли —
  * иначе «удалить профиль» оставил бы после себя половину записи.
  */
-export const deleteProfile = async (payload: Payload, esaSub: string): Promise<void> => {
-  const facts = await findFactRows(payload, esaSub)
+export const deleteProfile = async (payload: Payload, sub: string): Promise<void> => {
+  const facts = await findFactRows(payload, sub)
   for (const fact of facts) {
     await payload.delete({
       collection: 'visitor-facts',
@@ -239,7 +255,7 @@ export const deleteProfile = async (payload: Payload, esaSub: string): Promise<v
 
   const visitors = await payload.find({
     collection: 'visitors',
-    where: { esaSub: { equals: esaSub } },
+    where: esaSubWhere(sub),
     limit: 1,
     overrideAccess: true,
   })
@@ -286,17 +302,22 @@ export type VisitorRow = { id: string | number }
 /**
  * Минимум от payload, который нужен этой логике: так её можно проверить тестом
  * без БД (как `SubscriberFinder` в `lib/notify.ts`).
+ *
+ * ⚠️ ИМЯ ПОЛЯ — ИЗ ОБЩЕГО МЕСТА (`fields/esaSub.ts` → `ESA_SUB_FIELD`). Раньше
+ * тип стора описывал `where` как `{ esaSub: { equals: string } }` — то есть
+ * запрещал сменить имя поля, не меняя тип, а сам тип и не совпадал бы с тем,
+ * что пишет сервер.
  */
 export type VisitorStore = {
   find: (args: {
     collection: 'visitors'
-    where: { esaSub: { equals: string } }
+    where: Where
     limit: number
     overrideAccess: true
   }) => Promise<{ docs: VisitorRow[] }>
   create: (args: {
     collection: 'visitors'
-    data: { esaSub: string; lastSeenAt: string }
+    data: { [ESA_SUB_FIELD]: string; lastSeenAt: string }
     overrideAccess: true
   }) => Promise<{ id: string | number }>
   update: (args: {
@@ -309,11 +330,11 @@ export type VisitorStore = {
 
 const findVisitor = async (
   store: VisitorStore,
-  esaSub: string,
+  sub: string,
 ): Promise<VisitorRow | undefined> => {
   const found = await store.find({
     collection: 'visitors',
-    where: { esaSub: { equals: esaSub } },
+    where: esaSubWhere(sub),
     limit: 1,
     overrideAccess: true,
   })
@@ -340,10 +361,10 @@ const findVisitor = async (
  */
 export const touchVisitor = async (
   store: VisitorStore,
-  esaSub: string,
+  sub: string,
   lastSeenAt: string,
 ): Promise<void> => {
-  const visitor = await findVisitor(store, esaSub)
+  const visitor = await findVisitor(store, sub)
   if (visitor) {
     await store.update({
       collection: 'visitors',
@@ -357,11 +378,15 @@ export const touchVisitor = async (
   try {
     await store.create({
       collection: 'visitors',
-      data: { esaSub, lastSeenAt },
+      data: {
+        // Имя поля — из общего места (`fields/esaSub.ts` → `ESA_SUB_FIELD`).
+        [ESA_SUB_FIELD]: sub,
+        lastSeenAt,
+      },
       overrideAccess: true,
     })
   } catch (err) {
-    const raced = await findVisitor(store, esaSub).catch(() => undefined)
+    const raced = await findVisitor(store, sub).catch(() => undefined)
     if (!raced) throw err
     await store.update({
       collection: 'visitors',
