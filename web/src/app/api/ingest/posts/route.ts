@@ -28,7 +28,7 @@ import { readJsonBody } from '../../../../lib/jsonBody'
 //   sourceUrl: string   — обязателен, ссылка на оригинал (атрибуция)
 //   title?:    string   — если нет, берём начало текста
 //   text?:     string   — plain text поста, абзацы через \n
-//   rubric?:   string   — slug рубрики (см. RUBRICS в lib/ingest.ts)
+//   rubric?:   string   — slug рубрики (см. RUBRIC_VALUES в lib/rubrics.ts)
 //   date?:     string   — ISO-дата оригинального поста
 //   images?:   Array<string | { url, alt? }>  — перекладываем к себе (ВК-CDN протухает)
 //   videos?:   Array<string | { url, title? }> — не перекладываем, ссылка на плеер ВК

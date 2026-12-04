@@ -24,7 +24,7 @@ import config from '../payload.config'
 import type { DataFromCollectionSlug, DataFromGlobalSlug, GlobalSlug, Where } from 'payload'
 
 import { errorReason } from './errors'
-import { PUBLISHED_WHERE, publishedWhere } from './publishedWhere'
+import { publishedWhere } from './publishedWhere'
 
 // Коллекции, у которых есть `_status` (то есть включены черновики). У остальных
 // (_status нет) published-отбор неприменим, и они сюда не попадают.
@@ -35,8 +35,13 @@ export type DraftedCollection = 'events' | 'gallery' | 'pages' | 'posts'
  * листе (`lib/publishedWhere.ts`), потому что оно нужно ещё и правилу доступа,
  * и `sitemap.ts`, а этот модуль тянет `payload.config` (через него — круг
  * импорта с правилами доступа).
+ *
+ * ⚠️ БЕЗ ПРОХОДА ЧЕРЕЗ `lib/published.ts` (промт КАРМАНА #1145). Модуль ещё и
+ * переэкспортировал правило (`PUBLISHED_WHERE`, `publishedWhere`) из
+ * `lib/publishedWhere.ts` — то есть у одного правила было ДВА пути импорта, и
+ * правка правила могла разъехаться по ним. Теперь потребители берут правило
+ * прямо из `lib/publishedWhere.ts`, а этот модуль — читает по нему.
  */
-export { PUBLISHED_WHERE, publishedWhere }
 
 export type PublishedQuery<TSlug extends DraftedCollection> = {
   collection: TSlug

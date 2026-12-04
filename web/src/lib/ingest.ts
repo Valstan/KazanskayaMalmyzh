@@ -21,8 +21,14 @@ const MAX_VIDEOS = 5
 // Рубрики — из общего источника (`lib/rubrics.ts`): раньше список был написан
 // здесь руками, а в коллекции новостей — вторым списком, и приёмник отвергал
 // рубрику, добавленную в админке (разбор #905).
-export const RUBRICS = RUBRIC_VALUES
-export type { Rubric }
+//
+// ⚠️ БЕЗ ВТОРОГО ИМЕНИ (промт КАРМАНА #1145). Отсюда ещё экспортировалось
+// `RUBRICS = RUBRIC_VALUES`, то есть один и тот же список рубрик жил под
+// ДВУМЯ именами в ДВУХ модулях: в `lib/rubrics.ts` это объекты
+// `{value, label}`, а здесь — голые значения. Имя `RUBRICS` значило разное в
+// зависимости от пути импорта, и правило «рубрики — один источник» держалось
+// только на словах. Теперь `RUBRICS` — это ровно список из `lib/rubrics.ts`,
+// а приёмник берёт значения (`RUBRIC_VALUES`) оттуда же.
 
 const textNode = (text: string): LexNode => ({
   type: 'text',
@@ -165,7 +171,7 @@ export const normalizeVideos = (raw: unknown, warnings: string[]): { url: string
 export const normalizeRubric = (raw: unknown, warnings: string[]): Rubric | undefined => {
   if (typeof raw !== 'string' || !raw.trim()) return undefined
   const value = raw.trim()
-  if ((RUBRICS as readonly string[]).includes(value)) return value as Rubric
+  if ((RUBRIC_VALUES as readonly string[]).includes(value)) return value as Rubric
   warnings.push(`unknown rubric: ${value}`)
   return undefined
 }
@@ -177,6 +183,57 @@ export const normalizeRubric = (raw: unknown, warnings: string[]): Rubric | unde
  * либо ничего, либо время с разделителем «T» или пробелом.
  */
 const ISO_DATE = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ]|$)/
+
+/**
+ * Имя месяца в строке («Jul 25 26»).
+ *
+ * Если месяц назван словом, то числовые токены строки — это день и год (и
+ * время), а месяц отдельным числом в строке не назван.
+ */
+const MONTH_NAME = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i
+
+/** Числовая запись даты в разборе: год, месяц (1–12), день. */
+type DateParts = { year: number; month: number; day: number }
+
+/**
+ * Год и день названы в строке — разными её числами.
+ *
+ * ⚠️ РОЛИ, А НЕ СОВПАДЕНИЯ ЧИСЕЛ (промт КАРМАНА #1145). Правило было:
+ * «в строке есть число года и число дня». Год искался как число, равное
+ * году разбора, — вместе с двузначной записью (`год % 100`), и это было
+ * ложное срабатывание: когда года в строке нет, V8 подставляет 2001 год, а
+ * `2001 % 100 === 1` — это ровно число января. Поэтому «годом» оказывалось
+ * число МЕСЯЦА, и дата БЕЗ года («1.5» → 5 января, год не назван) проходила
+ * как дата с годом и уезжала в бату как 5 января 2001 года.
+ *
+ * Теперь число получает роль целиком: месяц, день и год — это РАЗНЫЕ числа
+ * строки, и число года не может быть тем же числом, что и месяц. Если месяц
+ * назван словом («Jul 25 26»), числа строки — это день и год.
+ */
+const namesYearAndDay = (numbers: number[], parts: DateParts, monthByWord: boolean): boolean => {
+  const dayIndexes: number[] = []
+  const monthIndexes: number[] = []
+  const yearIndexes: number[] = []
+  // Двузначный год («Jul 25 26») — тоже названный год.
+  const twoDigitYear = parts.year % 100
+  numbers.forEach((value, index) => {
+    if (value === parts.day) dayIndexes.push(index)
+    if (value === parts.month) monthIndexes.push(index)
+    if (value === parts.year || value === twoDigitYear) yearIndexes.push(index)
+  })
+  // Месяц числом назван только тогда, когда в строке есть такое число И месяц
+  // не назван словом: иначе числа строки — это день и год («Jul 1 01»).
+  const monthRequired = !monthByWord && monthIndexes.length > 0
+  for (const day of dayIndexes) {
+    for (const year of yearIndexes) {
+      if (day === year) continue
+      if (!monthRequired) return true
+      // Число месяца должно быть отдельным от дня и года.
+      if (monthIndexes.some((month) => month !== day && month !== year)) return true
+    }
+  }
+  return false
+}
 
 /**
  * Дата из тела запроса — в коллекцию `posts`, поля `date` и `publishedAt`.
@@ -250,19 +307,40 @@ export const normalizeDate = (raw: unknown): string | undefined => {
   //   • год и день — РАЗНЫЕ числа строки: одно число не может называть и
   //     год, и день. Иначе «1» (разбирается как 1 января 2001 года) прошло
   //     бы как дата, хотя в строке назван только один компонент.
+  //
+  // ⚠️ И РОЛИ, А НЕ СОВПАДЕНИЯ ЗНАЧЕНИЙ (промт КАРМАНА #1145). Правило
+  // «год и день — разные числа строки» проверялось совпадением ЗНАЧЕНИЙ: год
+  // искался как число, равное году разбора, — вместе с двузначной формой
+  // (`год % 100`). Но когда года в строке нет, V8 подставляет 2001 год, а
+  // `2001 % 100 === 1` — это ровно число января. И «годом» оказывалось число
+  // МЕСЯЦА:
+  //
+  //   • «1.5» → `new Date('1.5')` = 2001-01-05. В строке назван только день
+  //     (5 января), а год подставлен разбором — и проверка считала, что год
+  //     назван. Такое значение принималось и уезжало в бату как 5 января
+  //     2001 года: тот же класс, что в #935 и #1111.
+  //
+  // Теперь число получает роль целиком (`namesYearAndDay`): месяц, день и
+  // год — РАЗНЫЕ числа строки, а число года не может быть тем же числом, что
+  // и месяц. Всё, что принималось раньше, принимается и теперь: «Jul 25 26»
+  // (месяц назван словом), «12/25/12» (год и месяц — одно значение, но в
+  // строке это разные числа), «1.5.2026», «07/25/2026», «2026/07/25».
   const numbers = (trimmed.match(/\d+/g) ?? []).map(Number)
-  const days = new Set([parsed.getDate(), parsed.getUTCDate()])
-  const years = new Set([parsed.getFullYear(), parsed.getUTCFullYear()])
-  for (const year of [...years]) years.add(year % 100)
-  // Какие числа строки называют день, а какие — год.
-  const dayIndexes: number[] = []
-  const yearIndexes: number[] = []
-  numbers.forEach((value, index) => {
-    if (days.has(value)) dayIndexes.push(index)
-    if (years.has(value)) yearIndexes.push(index)
-  })
-  const named = dayIndexes.some((dayIndex) => yearIndexes.some((yearIndex) => yearIndex !== dayIndex))
-  if (!named) return undefined
+  const monthByWord = MONTH_NAME.test(trimmed)
+  // Сравнение — и по местному времени, и по UTC (см. выше).
+  const local: DateParts = {
+    year: parsed.getFullYear(),
+    month: parsed.getMonth() + 1,
+    day: parsed.getDate(),
+  }
+  const utc: DateParts = {
+    year: parsed.getUTCFullYear(),
+    month: parsed.getUTCMonth() + 1,
+    day: parsed.getUTCDate(),
+  }
+  if (!namesYearAndDay(numbers, local, monthByWord) && !namesYearAndDay(numbers, utc, monthByWord)) {
+    return undefined
+  }
   return trimmed
 }
 

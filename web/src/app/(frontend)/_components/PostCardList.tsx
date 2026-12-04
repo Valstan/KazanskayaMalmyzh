@@ -1,8 +1,9 @@
 import Link from 'next/link'
 import React from 'react'
 
-import { RUBRIC_LABEL, type PostCard } from '../../../lib/posts'
+import { type PostCard } from '../../../lib/posts'
 import { formatMoscowDate } from '../../../lib/datetime'
+import { RUBRIC_LABEL } from '../../../lib/rubrics'
 
 // Карточки новостей: лента /news и блок «Новости» на главной.
 export function PostCardList({ posts, heading = 'h2' }: { posts: PostCard[]; heading?: 'h2' | 'h3' }) {

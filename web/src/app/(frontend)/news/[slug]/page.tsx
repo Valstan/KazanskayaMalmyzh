@@ -4,8 +4,9 @@ import { notFound } from 'next/navigation'
 
 import { Hero } from '../../_components/Hero'
 import { RichText } from '../../../../lib/RichText'
-import { findPostBySlug, mediaMapOf, postAddress, postDate, postGalleryPhotos, RUBRIC_LABEL } from '../../../../lib/posts'
+import { findPostBySlug, mediaMapOf, postAddress, postDate, postGalleryPhotos } from '../../../../lib/posts'
 import { formatMoscowDate } from '../../../../lib/datetime'
+import { RUBRIC_LABEL } from '../../../../lib/rubrics'
 import type { Media } from '../../../../payload-types'
 
 export const dynamic = 'force-dynamic'
