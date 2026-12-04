@@ -1,8 +1,23 @@
 import type { Payload, Where } from 'payload'
 
 import { ESA_SUB_FIELD } from '../fields/esaSub'
+import {
+  VISITOR_FACT_KEY_FIELD,
+  VISITOR_FACT_SOURCE_FIELD,
+  VISITOR_FACT_VALUE_FIELD,
+  VISITOR_FACT_VERIFIED_AT_FIELD,
+  type VisitorFactFields,
+} from '../fields/visitorFacts'
 import { esaSubWhere } from './esaSub'
-import { FACT_SOURCE_SELF, isFactKey, validateFactValue, type FactKey } from './facts'
+import {
+  FACT_SOURCE_SELF,
+  factWriteOk,
+  isFactKey,
+  validateFactValue,
+  type FactInput,
+  type FactKey,
+  type FactWriteResult,
+} from './facts'
 
 // ── Профиль жителя: чтение и запись фактов ───────────────────────────────────
 //
@@ -23,22 +38,24 @@ import { FACT_SOURCE_SELF, isFactKey, validateFactValue, type FactKey } from './
 // красоты: пока имя поля и имя переменной совпадали, литерал поля жил в коде
 // вперемешку с переменной, и сторож «имя поля руками не пишется» не мог
 // отличить одно от другого.
+//
+// ⚠️ ТО ЖЕ — ПРО ВОПРОС (`key`, А НЕ `factKey`). `factKey` — имя поля
+// коллекции, `key` — значение (вопрос из закрытого набора). И здесь действует
+// то же правило: имя поля, которое уходит в данные (тело записи, фильтр,
+// сортировка), берётся из общего места (`fields/visitorFacts.ts`), а имя
+// переменной — нет. Иначе сторож не отличил бы одно от другого.
 
 export type VisitorFactRow = {
   id: string | number
   [ESA_SUB_FIELD]: string
-  factKey: string
-  value: string
-  source?: string | null
-  verifiedAt?: string | null
+} & VisitorFactFields & {
   updatedAt?: string
 }
 
-export type FactInput = { key: string; value: unknown }
-
-export type FactWriteResult =
-  | { ok: true; key: FactKey; value: string }
-  | { ok: false; error: string }
+/**
+ * Контракт записи факта — рядом с контрактом факта (`lib/facts.ts`):
+ * `FactInput` (тело запроса) и `FactWriteResult` (ответ записи).
+ */
 
 /**
  * Один факт — одна строка.
@@ -87,10 +104,10 @@ export const collapseFacts = (rows: VisitorFactRow[]): VisitorFactRow[] => {
  *
  * Теперь отбор один — здесь, а потребители берут его.
  */
-const factRowsWhere = (sub: string, factKey?: FactKey): Where => {
+const factRowsWhere = (sub: string, key?: FactKey): Where => {
   const own = esaSubWhere(sub)
-  if (!factKey) return own
-  return { and: [own, { factKey: { equals: factKey } }] }
+  if (!key) return own
+  return { and: [own, { [VISITOR_FACT_KEY_FIELD]: { equals: key } }] }
 }
 
 /**
@@ -103,14 +120,14 @@ const factRowsWhere = (sub: string, factKey?: FactKey): Where => {
 const findFactRows = async (
   payload: Payload,
   sub: string,
-  factKey?: FactKey,
+  key?: FactKey,
 ): Promise<VisitorFactRow[]> => {
   const found = await payload.find({
     collection: 'visitor-facts',
-    where: factRowsWhere(sub, factKey),
+    where: factRowsWhere(sub, key),
     // Не одна строка: поймать дубли, оставшиеся от гонки, и свести их к одной.
-    limit: factKey ? 50 : 200,
-    ...(factKey ? {} : { sort: 'factKey' }),
+    limit: key ? 50 : 200,
+    ...(key ? {} : { sort: VISITOR_FACT_KEY_FIELD }),
     overrideAccess: true,
   })
   return found.docs as VisitorFactRow[]
@@ -192,9 +209,12 @@ export const upsertFact = async (
     const rows = await findFactRows(payload, sub, key)
 
     const data = {
-      value: checked.value,
-      source: FACT_SOURCE_SELF,
-      verifiedAt: null,
+      // Имена полей — из общего места (`fields/visitorFacts.ts`): тело записи
+      // уходит в базу, и рукописное имя здесь означало бы, что переименование
+      // поля тихо перестаёт работать.
+      [VISITOR_FACT_VALUE_FIELD]: checked.value,
+      [VISITOR_FACT_SOURCE_FIELD]: FACT_SOURCE_SELF,
+      [VISITOR_FACT_VERIFIED_AT_FIELD]: null,
     }
 
     if (rows.length > 0) {
@@ -217,16 +237,17 @@ export const upsertFact = async (
       await payload.create({
         collection: 'visitor-facts',
         data: {
-          // Имя поля — из общего места (`fields/esaSub.ts` → `ESA_SUB_FIELD`).
+          // Имя поля — из общего места (`fields/esaSub.ts` → `ESA_SUB_FIELD`,
+          // `fields/visitorFacts.ts` → `VISITOR_FACT_KEY_FIELD`).
           [ESA_SUB_FIELD]: sub,
-          factKey: key,
+          [VISITOR_FACT_KEY_FIELD]: key,
           ...data,
         },
         overrideAccess: true,
       })
     }
 
-    return { ok: true, key, value: checked.value }
+    return factWriteOk(key, checked.value)
   })
 }
 

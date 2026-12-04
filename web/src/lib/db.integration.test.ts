@@ -5,6 +5,13 @@ import path from 'node:path'
 import { getPayload, ValidationError } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { ESA_SUB_FIELD } from '../fields/esaSub'
+import {
+  VISITOR_FACT_KEY_FIELD,
+  VISITOR_FACT_SOURCE_FIELD,
+  VISITOR_FACT_VALUE_FIELD,
+} from '../fields/visitorFacts'
+
 import { FACT_SOURCE_SELF, missingFactKeys } from './facts'
 import { isUniqueViolation } from './dbErrors'
 import { buildPostData, discardMedia, findExistingPost, writePost } from './ingest'
@@ -118,7 +125,16 @@ describe.skipIf(!DB)('против настоящей БД', () => {
       // Проверяем, что код это чинит: и чтение, и следующая запись.
       await payload.create({
         collection: 'visitor-facts',
-        data: { esaSub: SUB, factKey: 'benefit_category', value: 'veteran', source: 'self' },
+        // Имена полей — из владельца (`fields/visitorFacts.ts`): этот набор
+        // пишет строку мимо серверного пути, и он должен ложиться ровно в те
+        // колонки, которые объявлены в коллекции (промт КАРМАНА #1211, хвост
+        // раунда).
+        data: {
+          [ESA_SUB_FIELD]: SUB,
+          [VISITOR_FACT_KEY_FIELD]: 'benefit_category',
+          [VISITOR_FACT_VALUE_FIELD]: 'veteran',
+          [VISITOR_FACT_SOURCE_FIELD]: FACT_SOURCE_SELF,
+        },
         overrideAccess: true,
       })
 
@@ -196,7 +212,9 @@ describe.skipIf(!DB)('против настоящей БД', () => {
 
     it('на заданный вопрос повторно не спрашиваем', async () => {
       const facts = await loadFacts(payload, SUB)
-      const missing = missingFactKeys(facts)
+      // Функция спрашивает о ВОПРОСАХ, а не о строках базы: слой отдаёт свои
+      // ключи (промт КАРМАНА #1211, хвост раунда).
+      const missing = missingFactKeys(facts.map((f) => ({ key: f.factKey })))
       expect(missing).not.toContain('benefit_category')
       expect(missing).toContain('children_count')
     })

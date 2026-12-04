@@ -1,8 +1,16 @@
 import type { CollectionConfig } from 'payload'
 
 import { ownRecordBySub } from '../access/ownRecord'
-import { payloadServerField } from '../access/payloadServerField'
 import { ESA_SUB_FIELD, esaSubField } from '../fields/esaSub'
+import {
+  VISITOR_FACT_KEY_FIELD,
+  VISITOR_FACT_SOURCE_FIELD,
+  VISITOR_FACT_VALUE_FIELD,
+  visitorFactKeyField,
+  visitorFactSourceField,
+  visitorFactValueField,
+  visitorFactVerifiedAtField,
+} from '../fields/visitorFacts'
 import { FACT_SOURCE_SELF } from '../lib/facts'
 
 // Факты о жителе (пилот #386, D-178): то, что человек назвал о себе ОДИН раз.
@@ -23,6 +31,16 @@ import { FACT_SOURCE_SELF } from '../lib/facts'
 // `/api/profile/facts`), потому что набор вопросов закрытый и значения
 // проверяются по нему: через REST мимо проверки можно было бы записать в
 // `children_count` что угодно.
+//
+// ⚠️ ИМЕНА ПОЛЕЙ — ИЗ ОБЩЕГО МЕСТА (`fields/visitorFacts.ts`). Все пять полей
+// коллекции объявляет и называет один модуль: идентификатор ЕСА —
+// `fields/esaSub.ts` (`ESA_SUB_FIELD`), остальные — `fields/visitorFacts.ts`
+// (`VISITOR_FACT_*_FIELD`). Раньше четыре поля факта были объявлены руками
+// прямо здесь, а их имена ещё и жили в рантайме руками (запись факта, отбор
+// строк, сортировка, тип строки, чтение подписи) — и разъезд был
+// МОЛЧАЛИВЫМ: переименуй поле, и факт молча пропадёт из профиля, а подпись
+// «подтверждено» молча превратится в «по вашим данным». Ни ошибки, ни записи
+// в журнале (промт КАРМАНА #1211, хвост раунда).
 export const VisitorFacts: CollectionConfig = {
   slug: 'visitor-facts',
   labels: {
@@ -30,10 +48,16 @@ export const VisitorFacts: CollectionConfig = {
     plural: 'Факты о жителях',
   },
   admin: {
-    // Имя поля — из общего места (`fields/esaSub.ts` → `ESA_SUB_FIELD`): это
-    // контракт, и колонка в админке ссылается на то же поле, что и сервер.
-    defaultColumns: [ESA_SUB_FIELD, 'factKey', 'value', 'source', 'updatedAt'],
-    useAsTitle: 'factKey',
+    // Имена полей — из общего места (`fields/visitorFacts.ts`): это контракт, и
+    // колонка в админке ссылается на то же поле, что и сервер.
+    defaultColumns: [
+      ESA_SUB_FIELD,
+      VISITOR_FACT_KEY_FIELD,
+      VISITOR_FACT_VALUE_FIELD,
+      VISITOR_FACT_SOURCE_FIELD,
+      'updatedAt',
+    ],
+    useAsTitle: VISITOR_FACT_KEY_FIELD,
     description:
       'Что житель назвал о себе. Источник — `self` (сам), `doc:<ref>` или `import:<ref>`. Не правьте source и verifiedAt вручную: подтвердить факт может только источник.',
   },
@@ -50,60 +74,16 @@ export const VisitorFacts: CollectionConfig = {
   },
   fields: [
     esaSubField(),
-    {
-      name: 'factKey',
-      type: 'text',
-      label: 'Вопрос',
-      required: true,
-      index: true,
-      admin: {
-        readOnly: true,
-        description:
-          'Ключ из закрытого набора вопросов (см. `lib/facts.ts`). Новый вопрос — это новая строка в реестре, а не произвольный текст.',
-      },
-      access: {
-        create: payloadServerField,
-        update: payloadServerField,
-      },
-    },
-    {
-      name: 'value',
-      type: 'text',
-      label: 'Значение',
-      required: true,
-      admin: {
-        description: 'Значение в том виде, в каком его дал житель; смысл разбирает `lib/facts.ts`.',
-      },
-    },
-    {
-      name: 'source',
-      type: 'text',
-      label: 'Источник',
-      required: true,
-      // ⚠️ ЗНАЧЕНИЕ — ИЗ ОБЩЕГО МЕСТА (`lib/facts.ts` → `FACT_SOURCE_SELF`).
-      // Раньше оно было написано руками, и разъезд копий был МОЛЧАЛИВЫЙ:
-      // `factProvenanceLabel` различает «по вашим данным» и «источник не
-      // указан» РОВНО по этому значению, — то есть запись с прежним значением
-      // получила бы подпись «источник не указан» вместо «по вашим данным»,
-      // и человек увидел бы неверную подпись о своих же данных.
-      defaultValue: FACT_SOURCE_SELF,
-      admin: {
-        readOnly: true,
-        description: "`self` — житель назвал сам; `doc:<ref>` — документ; `import:<ref>` — ведомство.",
-      },
-      access: { update: payloadServerField },
-    },
-    {
-      name: 'verifiedAt',
-      type: 'date',
-      label: 'Подтверждено',
-      admin: {
-        readOnly: true,
-        description:
-          'Проставляется источником. Пусто ⇒ факт «по вашим данным»: он меняет формулировку ответа, но не даёт обещаний.',
-      },
-      access: { update: payloadServerField },
-    },
+    // Остальные поля факта — из общего места (`fields/visitorFacts.ts`): имя и
+    // объявление в одном модуле, чтобы разъезд с рантаймом был невозможен.
+    visitorFactKeyField(),
+    visitorFactValueField(),
+    // Значение источника — из `lib/facts.ts` (`FACT_SOURCE_SELF`): это другой
+    // контракт (значение поля, а не имя поля), и разъезд с ним тоже молчал бы
+    // — запись со старым значением получила бы подпись «источник не указан»
+    // вместо «по вашим данным».
+    visitorFactSourceField({ defaultValue: FACT_SOURCE_SELF }),
+    visitorFactVerifiedAtField(),
   ],
   timestamps: true,
 }
