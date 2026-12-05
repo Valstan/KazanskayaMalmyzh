@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import {
   callersOf,
   codeOf,
+  mentionsCollection,
   relPath,
   ruleOffenders,
   sourceFiles,
@@ -120,6 +121,48 @@ describe('имя поля, написанное руками', () => {
   it('копия поля после адреса на той же строке — видна (была дыра)', () => {
     const code = "const data = { source: 'https://vk.com/wall-1_2', tokenHash: 'abc' }"
     expect(writesFieldName(code, 'tokenHash')).toBe(true)
+  })
+
+  // ⚠️ ДЫРА, БЫВШАЯ В ПРАВИЛЕ (промт КАРМАНА #1334, замер 05.12). Проверка
+  // «имя поля строкой» знала только `'…'` и `"…"`, — и обратные кавычки
+  // пропускала: копия имени поля в `` { `tokenHash`: … } `` проходила сторож
+  // МОЛЧА, то есть отчёт был зелёный при красном факте. Соседнее правило
+  // «значение написано руками» обратные кавычки ловило — правило было одно,
+  // а знал его не весь сторож.
+  it('обратные кавычки — тоже копия имени поля', () => {
+    expect(writesFieldName('{ `tokenHash`: "abc" }', 'tokenHash')).toBe(true)
+    expect(writesFieldName('`tokenHash`', 'tokenHash')).toBe(true)
+    expect(writesFieldName('{ url: "https://x", `tokenHash`: "abc" }', 'tokenHash')).toBe(true)
+  })
+
+  // Сравнивается СОДЕРЖИМОЕ литерала, а не любое упоминание: описание поля
+  // вправе цитировать имя (линза §3 — «сторож смотрит факт, а не написание»).
+  it('упоминание имени внутри чужой строки — не копия', () => {
+    expect(writesFieldName("description: 'Поле `tokenHash` хранит хэш'", 'tokenHash')).toBe(false)
+    expect(writesFieldName("// tokenHash\nconst a = 1", 'tokenHash')).toBe(false)
+  })
+})
+
+describe('коллекция, упомянутая в коде', () => {
+  it.each([
+    ["'visitor-facts'", true],
+    ['"visitor-facts"', true],
+    ['`visitor-facts`', true],
+    ['visitor-facts', false],
+    ["'visitor-facts-extra'", false],
+    ["// 'visitor-facts'", false],
+  ])('написание %s → упоминание: %s', (snippet, expected) => {
+    expect(mentionsCollection(snippet, 'visitor-facts')).toBe(expected)
+  })
+
+  // ⚠️ ДЫРА, БЫВШАЯ В ЧЕТЫРЁХ КОПИЯХ ПРАВИЛА (промт КАРМАНА #1334, замер
+  // 05.12). Множество «файлов, которые работают с коллекцией» считалось
+  // своей копией проверки, и копия знала ТОЛЬКО одинарные кавычки: файл,
+  // назвавший коллекцию в двойных, выпадал из узкого правила целиком — и имя
+  // поля, написанное руками в нём, проходило молча.
+  it('название коллекции в двойных кавычках — тоже упоминание', () => {
+    expect(mentionsCollection('payload.find({ collection: "visitor-facts" })', 'visitor-facts')).toBe(true)
+    expect(mentionsCollection('payload.find({ collection: `visitor-facts` })', 'visitor-facts')).toBe(true)
   })
 })
 

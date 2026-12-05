@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { VisitorFacts } from '../collections/VisitorFacts'
 import { payloadServerField } from '../access/payloadServerField'
 import { FACT_SOURCE_SELF } from '../lib/facts'
-import { codeOf, relPath, sourceFiles, writesFieldName } from '../lib/testSupport'
+import { codeOf, mentionsCollection, relPath, sourceFiles, writesFieldName } from '../lib/testSupport'
 
 import { ESA_SUB_FIELD } from './esaSub'
 import {
@@ -267,11 +267,13 @@ describe('сторож: имя поля факта — один источник
     // Кто работает с коллекцией — тот и должен брать имена из владельца.
     // Множество «работающих с коллекцией» выводится из самого слага: файл,
     // который упоминает `visitor-facts`, работает с этой коллекцией.
+    // Правило — ОДНО место (`lib/testSupport.ts` → `mentionsCollection`) и
+    // знает все виды кавычек (промт КАРМАНА #1334).
     const offenders = sourceFiles(SRC_ROOT)
       .filter((file) => !file.includes(`${join('src', 'migrations')}`))
       .filter((file) => file !== resolve(SRC_ROOT, 'fields', 'visitorFacts.ts'))
       .filter((file) => file !== resolve(SRC_ROOT, 'payload-types.ts'))
-      .filter((file) => codeOf(file).includes(`'visitor-facts'`))
+      .filter((file) => mentionsCollection(codeOf(file), 'visitor-facts'))
       .filter((file) =>
         [VISITOR_FACT_VALUE_FIELD, VISITOR_FACT_SOURCE_FIELD].some((name) =>
           writesFieldName(codeOf(file), name),
