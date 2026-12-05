@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -7,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 
 import { Users } from '../collections/Users'
 
-import { ruleOffenders, withoutComments } from './testSupport'
+import { codeOf, ruleOffenders } from './testSupport'
 import { YEARS, yearsIndexDescription } from './years'
 
 import {
@@ -87,17 +86,55 @@ describe('формы даты праздника не расходятся', () 
 
 const WEB_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
+/** Корень исходников — от него считаются пути в отчётах сторожей. */
+const SRC_ROOT = resolve(WEB_ROOT, 'src')
+
 /**
  * Код файла — без комментариев.
  *
- * ⚠️ Правило чтения — из общего места (`lib/testSupport.ts` → `withoutComments`).
- * Раньше здесь было шесть копий своего фильтра «строка начинается с `//`» — и
- * они уже разошлись с общим правилом: свой фильтр знал только строки, НАЧИНАЮЩИЕСЯ
- * с маркера комментария, — то есть дата или год внутри многострочного блочного
- * комментария попадали в отчёт как текст сайта (линза §3, стык 28).
+ * ⚠️ Правило чтения — из общего места (`lib/testSupport.ts` → `codeOf`).
+ * Раньше здесь была своя копия: `withoutComments(readFileSync(…))` — то есть
+ * копия ПРАВИЛА ЧТЕНИЯ целиком (промт КАРМАНА #1292). Копия разошлась бы при
+ * первой же правке общего правила — а правило менялось как раз из-за дыры
+ * (`//` внутри строкового литерала резал строку). Теперь своя копия не
+ * осталась: чтение файла — решение владельца правил (`lib/testSupport.ts`).
  */
-const codeOfFile = (file: string): string =>
-  withoutComments(readFileSync(resolve(WEB_ROOT, file), 'utf8'))
+const codeOfFile = (file: string): string => codeOf(resolve(WEB_ROOT, file))
+
+/**
+ * Цифры телефона оргкомитета — признак «номер написан руками».
+ *
+ * Ловятся обе формы номера: подпись на сайте («(83347) 2‑22‑28») и телефон
+ * («+78334722228») — в обеих есть «83347».
+ */
+const PHONE_DIGITS = /83347|7833472/
+
+/**
+ * Пост-СТЕНА афиши — по ИД поста.
+ *
+ * ⚠️ ПОЧЕМУ ИМЕННО «wall-», А НЕ ГОЛЫЙ ИД (промт КАРМАНА #1372, замер 05.12).
+ * Прежнее правило ловило адрес по голому ИД поста (`217788511_5327`) — то есть
+ * знало ОДНУ форму. Но у проекта есть ещё форма с ТЕМ ЖЕ ИД: видео-пост
+ * `https://vk.com/video-217788511_5327` — его разбирает `lib/RichText.tsx`,
+ * и он остаётся рабочим (линза §3, стык 34). Голый ИД эти два адреса не
+ * различает, то есть правило проверки знало одну форму, а факта — две.
+ *
+ * Теперь факт — «пост-стена» (`wall-…`): адрес афиши отличается от видео-поста
+ * с тем же номером.
+ */
+const AFISHA_WALL_ADDRESS = 'wall-217788511_5327'
+
+/** Номер оргкомитета написан руками — по цифрам номера. */
+const writesOrgPhone = (code: string): boolean => PHONE_DIGITS.test(code)
+
+/** Адрес афиши написан руками — по форме «пост-стена». */
+const writesAfishaAddress = (code: string): boolean => code.includes(AFISHA_WALL_ADDRESS)
+
+/** Тема года написана руками — по самому тексту темы. */
+const writesFestTheme = (code: string, theme: string): boolean => code.includes(theme)
+
+/** Год следующего праздника написан руками — по самому году. */
+const writesNextFestYear = (code: string, year: string): boolean => code.includes(year)
 
 /** Полная дата по-русски, написанная текстом. */
 const DATE_IN_TEXT = /\d{1,2} (?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря) \d{4}/g
@@ -210,30 +247,24 @@ describe('дата праздника выводится из одного ме�
 // Теперь год — следствие даты праздника (`NEXT_FEST_YEAR` в `lib/site.ts`).
 // Сторож ниже не даёт литералу вернуться.
 
-/** Файлы, где год следующего праздника обязан выводиться из `lib/site.ts`. */
-const NEXT_YEAR_SOURCES = [
-  'src/app/(frontend)/layout.tsx',
-  'src/app/(frontend)/page.tsx',
-  'src/app/(frontend)/privacy/page.tsx',
-  'src/app/(frontend)/_components/NotifyForm.tsx',
-  'src/app/api/notify/confirm/route.ts',
-  'src/app/llms.txt/route.ts',
-  'src/collections/Subscribers.ts',
-  'src/lib/notify.ts',
-  'src/lib/site.ts',
-]
-
 describe('год следующего праздника выводится из одного места', () => {
   it('год следующего праздника — следующий после текущего', () => {
     expect(NEXT_FEST_YEAR).toBe(String(Number(FEST_DATE_YEAR) + 1))
   })
 
-  it.each(NEXT_YEAR_SOURCES)('в %s нет копии года следующего праздника', (file) => {
-    const code = codeOfFile(file)
-    const unexpected = code
-      .split(/\r?\n/)
-      .filter((line) => line.includes(NEXT_FEST_YEAR))
-    expect(unexpected).toEqual([])
+  // ⚠️ ПОЧЕМУ ВЕСЬ ПРОЕКТ, А НЕ СПИСОК ФАЙЛОВ (промт КАРМАНА #1372, замер
+  // 05.12). Раньше сторож смотрел РУКОПИСНЫЙ список из девяти файлов: копия
+  // года в любом другом файле проходила МОЛЧА (отчёт зелёный при красном
+  // факте), а новая страница в список не попадала вообще — то есть сторож
+  // про новый файл не знал.
+  //
+  // Теперь обход — весь `src/` (общее правило `lib/testSupport.ts` →
+  // `ruleOffenders`), а разрешён ровно один файл: владелец константы.
+  it('год следующего праздника не написан руками больше нигде', () => {
+    const offenders = ruleOffenders(SRC_ROOT, (code) => writesNextFestYear(code, NEXT_FEST_YEAR), {
+      allowed: [resolve(SRC_ROOT, 'lib/site.ts')],
+    })
+    expect(offenders).toEqual([])
   })
 })
 
@@ -255,14 +286,17 @@ describe('телефоны оргкомитета — один источник 
     expect(phoneLabelAscii(ORG_PHONE_TRADE.label)).toBe('(83347) 2-28-83')
   })
 
+  // ⚠️ ПОЧЕМУ ВЕСЬ ПРОЕКТ, А НЕ СПИСОК ФАЙЛОВ (промт КАРМАНА #1372, замер
+  // 05.12). Раньше сторож смотрел РУКОПИСНЫЙ список из четырёх файлов: копия
+  // номера в любом другом файле проходила МОЛЧА — отчёт зелёный при красном
+  // факте. И список был рукописным: новая страница в него не попадала.
+  //
+  // Теперь обход — весь `src/` (общее правило `lib/testSupport.ts` →
+  // `ruleOffenders`), а разрешён ровно один файл: владелец констант.
   it('номер не написан руками больше нигде', () => {
-    const consumers = [
-      'src/app/(frontend)/layout.tsx',
-      'src/lib/seo.ts',
-      'src/app/llms.txt/route.ts',
-      'src/lib/years.ts',
-    ]
-    const offenders = consumers.filter((file) => /83347|7833472/.test(codeOfFile(file)))
+    const offenders = ruleOffenders(SRC_ROOT, (code) => writesOrgPhone(code), {
+      allowed: [resolve(SRC_ROOT, 'lib/site.ts')],
+    })
     expect(offenders).toEqual([])
   })
 })
@@ -280,25 +314,32 @@ describe('телефоны оргкомитета — один источник 
 // Теперь адрес — одна константа, а сторож не даёт литералу вернуться в код.
 // Видимый вывод — побайтно прежний.
 describe('источник официальной афиши — один адрес', () => {
+  // ⚠️ ПОЧЕМУ ВЕСЬ ПРОЕКТ, А НЕ СПИСОК ФАЙЛОВ (промт КАРМАНА #1372, замер
+  // 05.12). Раньше сторож смотрел РУКОПИСНЫЙ список из четырёх файлов: копия
+  // адреса в любом другом файле проходила МОЛЧА — отчёт зелёный при красном
+  // факте.
+  //
+  // И ПРАВИЛО ЗНАЛО ОДНУ ФОРМУ: прежний признак — голый ИД поста
+  // (`217788511_5327`), а у проекта есть ещё форма с тем же ИД — видео-пост
+  // `https://vk.com/video-217788511_5327` (`lib/RichText.tsx`). Теперь факт —
+  // пост-стена (`wall-…`), и видео-пост нарушением не считается.
   it('адрес поста-источника не написан руками больше нигде', () => {
-    const consumers = [
-      'src/lib/imageCredits.ts',
-      'src/app/(frontend)/program/page.tsx',
-      'src/lib/years.ts',
-      // Разметка: адрес там только в комментарии — и комментарий сторож не видит.
-      'src/lib/seo.ts',
-    ]
-    const offenders = consumers.filter((file) => {
-      const code = codeOfFile(file)
-      return code
-        .split(/\r?\n/)
-        .some((line) => line.includes('217788511_5327'))
+    const offenders = ruleOffenders(SRC_ROOT, (code) => writesAfishaAddress(code), {
+      allowed: [resolve(SRC_ROOT, 'lib/site.ts')],
     })
     expect(offenders).toEqual([])
   })
 
   it('адрес — тот же пост, что был (значение зафиксировано)', () => {
     expect(FEST_AFISHA_SOURCE_URL).toBe('https://vk.com/wall-217788511_5327')
+  })
+
+  // ⚠️ ПРАВИЛО ПРИВЯЗАНО К КОНСТАНТЕ, А НЕ К СЛОВУ «wall-». Если владелец
+  // сменит пост афиши, адрес в константе перестанет содержать прежний
+  // признак — и сторож покраснеет, пока признак не обновят. Иначе новый пост
+  // был бы защищён от копий молча.
+  it('признак адреса — из самой константы', () => {
+    expect(FEST_AFISHA_SOURCE_URL).toContain(AFISHA_WALL_ADDRESS)
   })
 })
 
@@ -350,26 +391,10 @@ describe('подпись фотоархива оргкомитета — оди�
 // в `FEST_THEME` — одна и та же. То есть при возврате праздника нельзя забыть
 // ни одну из двух правок: забытая тихо разъезжалась бы.
 
-/** Файлы, где тема года обязана приходить из `lib/site.ts` или из летописи. */
-const THEME_SOURCES = [
-  'src/app/(frontend)/page.tsx',
-  'src/app/(frontend)/layout.tsx',
-  'src/app/(frontend)/map/page.tsx',
-  'src/app/(frontend)/program/page.tsx',
-  'src/app/(frontend)/years/page.tsx',
-  'src/app/llms.txt/route.ts',
-  'src/lib/seo.ts',
-  'src/lib/years.ts',
-  'src/lib/site.ts',
-]
-
 /**
  * Где тема живёт своим текстом: константа (`lib/site.ts`) и летопись
- * (`lib/years.ts`). Летопись — историческая запись: при смене темы следующего
- * года прошлый год обязан остаться своим.
+ * (`lib/years.ts`) — летопись историческая запись, прошлый год остаётся своим.
  */
-const THEME_ALLOWED = new Set(['src/lib/site.ts', 'src/lib/years.ts'])
-
 describe('тема карнаваля — один источник (разбор #920)', () => {
   const bareTheme = FEST_THEME.replace(/[«»]/g, '')
 
@@ -391,16 +416,70 @@ describe('тема карнаваля — один источник (разбо�
     )
   })
 
-  it.each(THEME_SOURCES.filter((file) => !THEME_ALLOWED.has(file)))(
-    'в %s нет копии темы года',
-    (file) => {
-      const code = codeOfFile(file)
-      const unexpected = code
-        .split(/\r?\n/)
-        .filter((line) => line.includes(bareTheme))
-      expect(unexpected).toEqual([])
-    },
-  )
+  // ⚠️ ПОЧЕМУ ВЕСЬ ПРОЕКТ, А НЕ СПИСОК ФАЙЛОВ (промт КАРМАНА #1372, замер
+  // 05.12). Раньше сторож смотрел РУКОПИСНЫЙ список из девяти файлов: копия
+  // темы в любом другом файле проходила МОЛЧА — отчёт зелёный при красном
+  // факте. И список был рукописным: новая страница в него не попадала.
+  //
+  // Разрешены ровно два места: константа (`lib/site.ts`) и летопись
+  // (`lib/years.ts`) — летопись историческая запись, при смене темы прошлый год
+  // обязан остаться своим.
+  it('тема года не написана руками больше нигде', () => {
+    const offenders = ruleOffenders(SRC_ROOT, (code) => writesFestTheme(code, bareTheme), {
+      allowed: [resolve(SRC_ROOT, 'lib/site.ts'), resolve(SRC_ROOT, 'lib/years.ts')],
+    })
+    expect(offenders).toEqual([])
+  })
+})
+
+// ── Обход сторожей: копия факта — ЛЮБАЯ форма ───────────────────────────────
+//
+// Таблица примеров (линза §3, стык 28): правило проверки само проверяется —
+// иначе дыра в нём живёт тихо. Именно так и вышло: прежний признак адреса
+// афиши знал ОДНУ форму (голый ИД поста) и не отличал видео-пост с тем же
+// номером от адреса афиши — а это два РАЗНЫХ адреса.
+describe('обход сторожей: копия факта — любая форма', () => {
+  it.each([
+    ['https://vk.com/wall-217788511_5327', true],
+    ['wall-217788511_5327', true],
+    ['https://m.vk.com/wall-217788511_5327', true],
+    // ⚠️ Видео-пост с ТЕМ ЖЕ номером — ДРУГОЙ адрес, а не копия афиши. Его
+    // разбирает `lib/RichText.tsx`, и он остаётся рабочим.
+    ['https://vk.com/video-217788511_5327', false],
+    ['https://vk.com/video_ext.php?oid=-217788511&id=5327', false],
+    // Голый ИД без «wall-» не различает пост-стену и видео — молчим.
+    ['217788511_5327', false],
+  ])('адрес афиши %s → нарушение: %s', (snippet, expected) => {
+    expect(writesAfishaAddress(snippet)).toBe(expected)
+  })
+
+  it.each([
+    ['(83347) 2‑22‑28', true],
+    ['+78334722228', true],
+    ['(83347) 2-22-28', true],
+    ['тел. 83347', true],
+    ['(83348) 2‑22‑28', false],
+    ['8334', false],
+  ])('телефон %s → нарушение: %s', (snippet, expected) => {
+    expect(writesOrgPhone(snippet)).toBe(expected)
+  })
+
+  it.each([
+    ['Мы Вятские — люди хватские!', true],
+    ['«Мы Вятские — люди хватские!»', true],
+    ['Мы Вятские — люди хватские', false],
+    ['2026', false],
+  ])('тема года %s → нарушение: %s', (snippet, expected) => {
+    expect(writesFestTheme(snippet, 'Мы Вятские — люди хватские!')).toBe(expected)
+  })
+
+  it.each([
+    ['2027', true],
+    ['ждём 2027 года', true],
+    ['2026', false],
+  ])('год следующего праздника %s → нарушение: %s', (snippet, expected) => {
+    expect(writesNextFestYear(snippet, NEXT_FEST_YEAR)).toBe(expected)
+  })
 })
 
 describe('сессионная cookie админки: префикс __Host- (#285)', () => {  it('префикс начинается с __Host-', () => {
