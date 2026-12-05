@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 
 import { readPublished, type PublishedReader } from './published'
-import { PUBLISHED_WHERE, publishedWhere } from './publishedWhere'
-import { codeOf, relPath, ruleOffenders, withoutComments } from './testSupport'
+import { isPublishedStatus, PUBLISHED_STATUS, PUBLISHED_WHERE, publishedWhere } from './publishedWhere'
+import { codeOf, relPath, ruleOffenders, writesValue, withoutComments } from './testSupport'
 
 // Читатель published-документов — общий путь для /program, /map, /gallery.
 // Проверяем то, что раньше было копией в трёх страницах и что молча ломало
@@ -120,6 +120,38 @@ describe('чтение опубликованного', () => {
   })
 })
 
+// ── Владелец правила published (промт КАРМАНА #1307) ─────────────────────────
+//
+// Правило published теперь живёт в одном месте целиком: значение
+// (`PUBLISHED_STATUS`), проверка (`isPublishedStatus`) и отбор
+// (`publishedWhere`). Здесь — побайтная сверка «старое vs ново»: вывод прежний.
+//
+// ⚠️ ПОЧЕМУ СВЕРКА ИМЕННО ТАКАЯ. Владелец изменился (значение стало
+// константой, а не литералом в двух местах), и если бы вывод хоть где-то
+// отличался — это была бы смена поведения, а не «безопасное обслуживание».
+// Поэтому проверяем ВЫВОД, а не исходник: отбор — тем же объектом, что и
+// раньше, проверка — тем же смыслом.
+
+describe('владелец правила published', () => {
+  it('значение статуса — прежнее, побайтно', () => {
+    expect(PUBLISHED_STATUS).toBe('published')
+  })
+
+  it('отбор опубликованного — прежний, побайтно', () => {
+    expect(publishedWhere()).toEqual({ _status: { equals: 'published' } })
+    expect(PUBLISHED_WHERE).toEqual({ _status: { equals: 'published' } })
+  })
+
+  it('проверка статуса — прежняя по смыслу', () => {
+    expect(isPublishedStatus('published')).toBe(true)
+    expect(isPublishedStatus('draft')).toBe(false)
+    expect(isPublishedStatus(undefined)).toBe(false)
+    expect(isPublishedStatus(null)).toBe(false)
+    expect(isPublishedStatus('Published')).toBe(false)
+    expect(isPublishedStatus('publishedly')).toBe(false)
+  })
+})
+
 // ── Сторож: афиша читается одним хелпером ───────────────────────────────────
 //
 // ⚠️ ЧТО БЫЛО: /map и /program читали опубликованную афишу ОДИНАКОВЫМ запросом,
@@ -191,7 +223,7 @@ describe('обход сторожа: любое написание запрос�
   })
 })
 
-// ── Правило published — один текст на весь проект (разбор #832) ───────────────
+// ── Правило published — один источник на весь проект (разбор #832, #1307) ─────
 //
 // ⚠️ ГДЕ БЫЛО ТРИ КОПИИ. Условие «опубликован = `_status = published`» было
 // написано трижды: в `lib/published.ts`, в правиле доступа
@@ -201,54 +233,80 @@ describe('обход сторожа: любое написание запрос�
 // ОДИНАКОВО: разойдутся — lastmod в карте сайта будет указывать на материалы,
 // которых на странице нет.
 //
-// Теперь текст правила один (`lib/publishedWhere.ts`), а сторож не даёт ему
-// размножиться снова.
+// ⚠️ И ЧЕТВЁРТОЕ МЕСТО — ПРИЁМНИК (промт КАРМАНА #1307, замер 05.12).
+// Три потребителя выше берут ОТБОР (`publishedWhere()`), а приёмник
+// (`lib/ingest.ts`) — ещё и ЗНАЧЕНИЕ: он пишет `_status` в тело поста и
+// проверяет «опубликован ли пост» (по этой проверке решает — трогать
+// опубликованное или нет). Обе операции были написаны руками:
 //
-// ⚠️ БЫЛА ОДНА СИНТАКСИЧЕСКАЯ ФОРМА (промт КАРМАНА #1292, замер 05.12).
-// Сторож искал `_status: { equals: 'published' }` — только одинарные кавычки.
-// Копия правила, написанная иначе, проходила сторож МОЛЧА:
+//   • `lib/ingest.ts` → `post._status === 'published'`;
+//   • `lib/ingest.ts` → `{ _status: 'published' }`.
 //
-//   • `_status: { equals: "published" }` — двойные кавычки;
-//   • `_status: { equals: 'published' }` с другими пробелами.
+// ⚠️ ПОЧЕМУ СТОРОЖ БЫЛ ЗЕЛЁНЫЙ ПРИ КРАСНОМ ФАКТЕ. Сторож искал ОДНУ форму
+// правила — `_status: { equals: 'published' }`. То есть он проверял не
+// свойство («здесь правило published написано руками»), а ОДНО написание —
+// ровно та болезнь, что закрывали для запроса афиши (#1188), для правила роли
+// и в раунде #1292 («сторож ловит факт, а не написание»). Две другие формы
+// проходили молча, а правило в проекте было в трёх местах.
 //
-// То есть сторож проверял не свойство («здесь выписано условие published»), а
-// одно написание строки — и отчёт был зелёный при красном факте. Ровно та же
-// болезнь, что чинили для запроса афиши выше (#1188) и для правила роли: копия
-// одного правила, написанная иначе, проходит сторож молча.
-//
-// Теперь проверка — ПО ФАКТУ: условие published, написанное руками, — это
-// поле `_status` со значением `published`; кавычки и пробелы не важны.
+// ⚠️ КАК ТЕПЕРЬ. Проверка — ПО ФАКТУ: «значение статуса написано руками»
+// ловится общим правилом проекта (`lib/testSupport.ts` → `writesValue`),
+// которое сравнивает САМО значение, а не любое его упоминание, и берёт все
+// три вида кавычек. Формы значения (`_status: { equals: … }`,
+// `_status === …`, `_status: …`) различать не нужно — нарушение одно и то же.
 
-/** Написано ли условие published руками — ЛЮБЫМ написанием. */
-const writesPublishedRule = (text: string): boolean =>
-  /_status\s*:\s*\{\s*equals\s*:\s*['"`]published['"`]\s*\}/.test(withoutComments(text))
+/**
+ * Написано ли значение статуса «опубликовано» руками — ЛЮБЫМ написанием.
+ *
+ * Общее правило проекта для значений (`lib/testSupport.ts` → `writesValue`):
+ * сравнивается само значение, а не любое его упоминание, и ловятся все три
+ * вида кавычек. Писать здесь свою регулярку значило бы завести ещё одно
+ * «одно написание» — то есть ту же болезнь, что чинили в #1292.
+ */
+const writesPublishedStatus = (code: string): boolean => writesValue(code, PUBLISHED_STATUS)
 
 describe('правило published написано в одном месте', () => {
-  it('нигде, кроме общего модуля, условие не выписано руками', () => {
-    const offenders = ruleOffenders(SRC_ROOT, writesPublishedRule, {
-      allowed: [resolve(SRC_ROOT, 'lib/publishedWhere.ts')],
+  it('нигде, кроме владельца, значение статуса не выписано руками', () => {
+    // Разрешено ровно два места:
+    //   • `lib/publishedWhere.ts` — сам источник значения и отбора;
+    //   • `payload-types.ts` — генерируются из коллекции, руками не правятся
+    //     (там `_status?: ('draft' | 'published') | null`).
+    //
+    // Миграции разрешать НЕ нужно: там значение лежит внутри SQL в шаблонной
+    // строке, то есть для разбора это ОДИН литерал (весь SQL), а не «published».
+    // Проверено: без отдельного исключения миграции нарушениями не считаются.
+    const offenders = ruleOffenders(SRC_ROOT, writesPublishedStatus, {
+      allowed: [
+        resolve(SRC_ROOT, 'lib/publishedWhere.ts'),
+        resolve(SRC_ROOT, 'payload-types.ts'),
+      ],
     })
     expect(offenders).toEqual([])
   })
 })
 
-// ── Обход сторожа: любое написание условия published — нарушение ─────────────
+// ── Обход сторожа: любое написание значения — нарушение ──────────────────────
 //
 // Таблица примеров (линза §3, стык 28): правило проверки само проверяется —
 // иначе дыра в нём живёт тихо (как и случилось: двойные кавычки проходили
 // сторож молча десять раундов подряд).
 
-describe('обход сторожа: любое написание условия published — нарушение', () => {
+describe('обход сторожа: любое написание значения «опубликовано» — нарушение', () => {
   it.each([
+    // Три формы, в которых правило жило в проекте:
     ["where: { _status: { equals: 'published' } }", true],
+    ["post._status === 'published'", true],
+    ["{ _status: 'published' as const }", true],
+    // Любые кавычки и любой порядок:
     ['where: { _status: { equals: "published" } }', true],
     ['where: { _status:{equals:"published"} }', true],
     ['where: { _status: { equals: `published` } }', true],
+    ["post._status === 'Published'", false],
     ["where: { _status: { equals: 'draft' } }", false],
-    ["where: { slug: { equals: 'published' } }", false],
-    ['// _status: { equals: "published" }', false],
+    // Комментарий — не код:
+    ['// _status === "published"', false],
   ])('написание %s → нарушение: %s', (snippet, expected) => {
-    expect(writesPublishedRule(snippet)).toBe(expected)
+    expect(writesPublishedStatus(snippet)).toBe(expected)
   })
 
   it('сторож смотрит код, а не комментарий', () => {
@@ -256,5 +314,41 @@ describe('обход сторожа: любое написание услови�
     expect(codeOf(file)).not.toContain('⚠️')
     expect(relPath(file, SRC_ROOT)).toBe('lib/publishedWhere.ts')
     expect(readFileSync(file, 'utf8')).toContain('⚠️')
+  })
+})
+
+// ── Дыра прежнего сторожа — зафиксирована таблицей (промт КАРМАНА #1307) ────
+//
+// Прежний сторож искал ОДНУ форму правила. Две другие формы — те, что жили
+// в приёмнике, — проходили его МОЛЧА. Таблица ниже — доказательство: на
+// настоящих копиях прежний сторож отвечает «нарушения нет».
+//
+// Этот блок остаётся в файле намеренно: он показывает, ЧТО именно было
+// плохо, и не даёт кому-то потом «упростить» сторож обратно до одной формы.
+
+/** Прежний сторож: искал ОДНУ форму — `_status: { equals: 'published' }`. */
+const writesPublishedRule = (text: string): boolean =>
+  /_status\s*:\s*\{\s*equals\s*:\s*['"`]published['"`]\s*\}/.test(withoutComments(text))
+
+describe('дыра прежнего сторожа (зафиксирована, чтобы не вернулась)', () => {
+  it.each([
+    // Форма, которую прежний сторож ловил:
+    ["where: { _status: { equals: 'published' } }", true],
+    // Настоящие копии правила в приёмнике — прежний сторож их ПРОПУСКАЛ:
+    ["post._status === 'published'", false],
+    ["{ _status: 'published' as const }", false],
+  ])('прежний сторож на %s → ловит: %s', (snippet, expected) => {
+    expect(writesPublishedRule(snippet)).toBe(expected)
+  })
+
+  it('прежний сторож ПРОПУСКАЛ обе копии правила в приёмнике', () => {
+    // То самое «зелёный отчёт при красном факте», из-за которого раунд #1292
+    // и переписывал сторожи: отчёт о нарушениях проверял не свойство, а одно
+    // написание строки.
+    expect(writesPublishedRule("post._status === 'published'")).toBe(false)
+    expect(writesPublishedRule("{ _status: 'published' as const }")).toBe(false)
+    // А нынешний сторож обе ловит.
+    expect(writesPublishedStatus("post._status === 'published'")).toBe(true)
+    expect(writesPublishedStatus("{ _status: 'published' as const }")).toBe(true)
   })
 })

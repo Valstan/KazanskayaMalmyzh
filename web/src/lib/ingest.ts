@@ -6,6 +6,7 @@ import type { Where } from 'payload'
 import { isUniqueViolation } from './dbErrors'
 import { calendarDateExists } from './datetime'
 import { errorAsIs } from './errors'
+import { isPublishedStatus, PUBLISHED_STATUS } from './publishedWhere'
 import { PUBLISHED_AT_FIELD } from '../fields/publishedAt'
 import {
   POST_SOURCE_GROUP_FIELD,
@@ -450,7 +451,21 @@ export const findExistingPost = async (payload: PostFinder, postKey: string): Pr
 
 // Опубликованный пост приёмник не трогает: после публикации его правят руками,
 // и повторная присылка того же vkPostId затёрла бы эти правки.
-export const isPublished = (post: ExistingPost): boolean => post._status === 'published'
+//
+// ⚠️ ПРАВИЛО PUBLISHED — ИЗ ОБЩЕГО МЕСТА (промт КАРМАНА #1307, замер 05.12).
+// Раньше здесь стояло `post._status === 'published'` — то есть ЗНАЧЕНИЕ статуса
+// было написано руками, мимо владельца (`lib/publishedWhere.ts` →
+// `PUBLISHED_STATUS`, `isPublishedStatus`). Правило published — граница «что
+// видит посетитель», и оно жило в проекте в трёх формах: отбор (у владельца),
+// проверка (здесь) и запись (здесь же, в теле поста).
+//
+// Чем это оплачено: разъезд по значению МОЛЧАЛИВЫЙ. Если бы значение в одном
+// месте сменилось, а в другом осталось, то `isPublished` перестала бы узнавать
+// опубликованный пост — и приёмник ЗАТЁР БЫ ПУБЛИКАЦИЮ вместе с правками
+// редактора, молча и без ошибки. Теперь сравнение — тоже правило владельца.
+//
+// Поведение прежнее, побайтно: `post._status === 'published'`.
+export const isPublished = (post: ExistingPost): boolean => isPublishedStatus(post._status)
 
 // Тело документа для payload.create/update.
 export type PostData = ReturnType<typeof buildPostData>
@@ -599,8 +614,16 @@ export type PostDataInput = {
 // Тело документа для payload.create/update.
 // ⚠️ `_status` — не украшение: при versions.drafts состояние берётся отсюда,
 // аргумент `draft` сам по себе не публикует.
+//
+// ⚠️ Значение статуса — из общего места (`lib/publishedWhere.ts` →
+// `PUBLISHED_STATUS`), а не руками (промт КАРМАНА #1307). Правило published
+// должно быть одно на проект: запись статуса, проверка статуса и отбор
+// опубликованного — три формы ОДНОГО правила. Раньше запись была руками, то
+// есть приёмник мог записать статус, которого больше никто не узнаёт (типа
+// молчаливый разъезд: пост создан, но лента его не показывает). Поведение
+// прежнее, побайтно: `_status: 'published'`.
 export const buildPostData = (input: PostDataInput) => ({
-  ...(input.publish ? { _status: 'published' as const } : {}),
+  ...(input.publish ? { _status: PUBLISHED_STATUS } : {}),
   title: input.title,
   // Даты проходят через `normalizeDate`: в коллекцию не попадает то, что не
   // разбирается как дата (иначе — 500 на записи вместо внятного отказа).
