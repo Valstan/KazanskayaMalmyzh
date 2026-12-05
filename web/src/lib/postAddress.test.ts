@@ -1,11 +1,10 @@
-import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
 import { postAddress, postHref, postIdFromAddress, postPath } from './postAddress'
-import { ruleOffenders } from './testSupport'
+import { codeOf, importsModule, reexportsRule, ruleOffenders } from './testSupport'
 
 // Адрес материала — один источник.
 //
@@ -86,6 +85,29 @@ describe('путь и ссылка на материал', () => {
 // адрес материала и путь к нему — это ОДИН контракт, а не два. Сторож ловит
 // обе половины: и «путь собран руками», и «правило переэкспортировано» (второй
 // путь импорта — та же болезнь, что закрывали для рубрик в #1145).
+//
+// ⚠️ ФОРМЫ ПРАВИЛА — ИЗ ОБЩЕГО МЕСТА (промт КАРМАНА #1385, замер 05.12).
+// Прежние проверки были написаны здесь своими копиями, и каждая знала свою одну
+// форму:
+//
+//   • «не переэкспортировано» — знала `export const postPath = …` и
+//     `export { postPath }`, а ЗВЁЗДНЫЙ переэкспорт `export * from
+//     './postAddress'` проходил МОЛЧА: отчёт зелёный при красном факте;
+//   • «потребитель берёт правило из владельца» — читала СЫРОЙ исходник
+//     (`readFileSync`), и упоминание импорта в КОММЕНТАРИИ считалось импортом
+//     (файл без всякого импорта проходил как добросовестный потребитель), а
+//     знала только ОДИНАРНЫЕ кавычки (`from '…'`) — то есть честный импорт в
+//     двойных считался ОТСУТСТВИЕМ импорта.
+//
+// Теперь обе проверки — общие правила (`lib/testSupport.ts` → `reexportsRule`,
+// `importsModule`): «как читать файл» и «как выглядит нарушение» решает владелец
+// правил, а не каждый сторож.
+
+/** Владелец правила адреса — для сторожа «второго пути импорта». */
+const ADDRESS_OWNER = {
+  names: ['postAddress', 'postPath', 'postHref', 'postIdFromAddress'],
+  module: 'postAddress',
+}
 
 describe('адрес материала — в одном месте', () => {
   it('путь к материалу не собирается руками вне lib/postAddress.ts', () => {
@@ -96,14 +118,9 @@ describe('адрес материала — в одном месте', () => {
   })
 
   it('правило адреса не переэкспортируется из другого модуля', () => {
-    const names = 'postAddress|postPath|postHref|postIdFromAddress'
-    const offenders = ruleOffenders(
-      SRC_ROOT,
-      (code) =>
-        new RegExp(`export\\s+(const|function|async function)\\s+(${names})\\b`).test(code) ||
-        new RegExp(`export\\s*\\{[^}]*\\b(${names})\\b`).test(code),
-      { allowed: [OWNER] },
-    )
+    const offenders = ruleOffenders(SRC_ROOT, (code) => reexportsRule(code, ADDRESS_OWNER), {
+      allowed: [OWNER],
+    })
     expect(offenders).toEqual([])
   })
 
@@ -114,10 +131,7 @@ describe('адрес материала — в одном месте', () => {
       'app/(frontend)/news/[slug]/page.tsx',
       'app/(frontend)/_components/PostCardList.tsx',
     ]
-    const offenders = consumers.filter((file) => {
-      const text = readFileSync(resolve(SRC_ROOT, file), 'utf8')
-      return !/from '[^']*postAddress'/.test(text)
-    })
+    const offenders = consumers.filter((file) => !importsModule(codeOf(resolve(SRC_ROOT, file)), 'postAddress'))
     expect(offenders).toEqual([])
   })
 })
