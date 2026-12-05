@@ -5,7 +5,10 @@ import { describe, expect, it } from 'vitest'
 
 import {
   callersOf,
+  callsHelper,
   codeOf,
+  declaresFieldByHand,
+  fieldDeclarationOffenders,
   mentionsCollection,
   relPath,
   ruleOffenders,
@@ -14,6 +17,8 @@ import {
   writesFieldName,
   writesValue,
 } from './testSupport'
+
+import { visitorFactKeyField, visitorFactValueField } from '../fields/visitorFacts'
 
 // Правила чтения проекта — ОДНО место (`lib/testSupport.ts`).
 //
@@ -163,6 +168,64 @@ describe('коллекция, упомянутая в коде', () => {
   it('название коллекции в двойных кавычках — тоже упоминание', () => {
     expect(mentionsCollection('payload.find({ collection: "visitor-facts" })', 'visitor-facts')).toBe(true)
     expect(mentionsCollection('payload.find({ collection: `visitor-facts` })', 'visitor-facts')).toBe(true)
+  })
+})
+
+describe('объявление поля в коллекции', () => {
+  // ⚠️ ДЫРА, БЫВШАЯ В ШЕСТИ КОПИЯХ ПРАВИЛА (промт КАРМАНА #1357, замер
+  // 05.12). Проверка «в коллекции поле не объявляется руками» была написана
+  // шестью копиями, и каждая знала ТОЛЬКО одну форму: `name: 'поле'` в
+  // одинарных кавычках. Объявление в двойных или обратных кавычках проходило
+  // сторож МОЛЧА — то есть отчёт был зелёный при красном факте.
+  it.each([
+    ["const f = { name: 'factKey' }", true],
+    ['const f = { name: "factKey" }', true],
+    ['const f = { name: `factKey` }', true],
+    ['const f = { name: FACT_KEY_FIELD }', false],
+    ["// раньше было name: 'factKey'", false],
+    ["description: 'Поле `factKey` хранит вопрос'", false],
+  ])('объявление %s → объявлено руками: %s', (snippet, expected) => {
+    expect(declaresFieldByHand(snippet, 'factKey')).toBe(expected)
+  })
+
+  // ⚠️ И ВТОРАЯ ДЫРА ТОЙ ЖЕ КОПИИ: хелпер считался взятым, если его имя
+  // встречалось в исходнике — ВКЛЮЧАЯ комментарий. То есть объявление поля
+  // можно было убрать из коллекции, оставив упоминание в комментарии, — и
+  // сторож оставался зелёным.
+  it('хелпер, упомянутый в комментарии, не считается взятым', () => {
+    expect(callsHelper("// visitorFactKeyField() — было здесь\nconst a = 1", visitorFactKeyField)).toBe(false)
+    expect(callsHelper('visitorFactKeyField()', visitorFactKeyField)).toBe(true)
+  })
+
+  // Имя — ОТДЕЛЬНЫМ словом: `legacyVisitorFactKeyField(` — другой хелпер, и
+  // подстрока не должна считаться вызовом нашего.
+  it('чужое имя с тем же хвостом — не вызов нашего хелпера', () => {
+    expect(callsHelper('legacyVisitorFactKeyField()', visitorFactKeyField)).toBe(false)
+  })
+
+  // Пробел перед скобкой — тоже вызов: `includes('visitorFactKeyField(')`
+  // его пропускал, то есть копия правила знала одну форму вызова.
+  it('пробел перед скобкой — вызов', () => {
+    expect(callsHelper('visitorFactKeyField ()', visitorFactKeyField)).toBe(true)
+  })
+
+  // Сторож целиком: нарушения перечисляются, а порядок прежний.
+  it('сторож объявления: нарушения названы, чистая коллекция — пусто', () => {
+    const clean = "visitorFactKeyField()\nvisitorFactValueField()"
+    expect(
+      fieldDeclarationOffenders(clean, ['factKey', 'value'], [
+        visitorFactKeyField,
+        visitorFactValueField,
+      ]),
+    ).toEqual([])
+
+    const dirty = 'visitorFactKeyField()\nconst f = { name: "value", type: "text" }'
+    expect(
+      fieldDeclarationOffenders(dirty, ['factKey', 'value'], [
+        visitorFactKeyField,
+        visitorFactValueField,
+      ]),
+    ).toEqual(['value: поле объявлено руками', 'visitorFactValueField: общий хелпер не взят'])
   })
 })
 

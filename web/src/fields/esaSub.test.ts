@@ -1,11 +1,12 @@
 import { join, resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
 
 import { describe, expect, it } from 'vitest'
 
 import { Visitors } from '../collections/Visitors'
 import { VisitorFacts } from '../collections/VisitorFacts'
 
-import { codeOf, ruleOffenders, writesFieldName } from '../lib/testSupport'
+import { fieldDeclarationOffenders, ruleOffenders, writesFieldName } from '../lib/testSupport'
 
 import { ESA_SUB_FIELD, esaSubField } from './esaSub'
 
@@ -94,17 +95,20 @@ describe('поле идентификатора ЕСА', () => {
   })
 
   it('СТОРОЖ: в коллекциях поле не объявляется руками', () => {
-    const offenders: string[] = []
-    for (const name of ['Visitors.ts', 'VisitorFacts.ts']) {
-      const text = codeOf(join(SRC_ROOT, 'collections', name))
-      if (text.includes(`name: '${ESA_SUB_FIELD}'`)) {
-        offenders.push(`${name}: поле объявлено руками`)
-      }
-      if (!text.includes('esaSubField(')) {
-        offenders.push(`${name}: общий хелпер не взят`)
-      }
-    }
-    expect(offenders).toEqual([])
+    // ⚠️ ПРАВИЛО — ИЗ ОБЩЕГО МЕСТА (промт КАРМАНА #1357). Копия правила
+    // (`text.includes("name: 'поле'")`) знала ТОЛЬКО одну форму объявления —
+    // одинарные кавычки: объявление в двойных или обратных проходило молча.
+    const offenders = fieldDeclarationOffenders(
+      readFileSync(join(SRC_ROOT, 'collections', 'Visitors.ts'), 'utf8'),
+      [ESA_SUB_FIELD],
+      [esaSubField],
+    )
+    const facts = fieldDeclarationOffenders(
+      readFileSync(join(SRC_ROOT, 'collections', 'VisitorFacts.ts'), 'utf8'),
+      [ESA_SUB_FIELD],
+      [esaSubField],
+    )
+    expect([...offenders, ...facts]).toEqual([])
   })
 })
 

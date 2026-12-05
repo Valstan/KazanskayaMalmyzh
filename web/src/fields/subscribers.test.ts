@@ -1,9 +1,17 @@
 import { join, resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
 
 import { describe, expect, it } from 'vitest'
 
 import { Subscribers } from '../collections/Subscribers'
-import { codeOf, mentionsCollection, relPath, sourceFiles, writesFieldName } from '../lib/testSupport'
+import {
+  codeOf,
+  fieldDeclarationOffenders,
+  mentionsCollection,
+  relPath,
+  sourceFiles,
+  writesFieldName,
+} from '../lib/testSupport'
 import {
   SUBSCRIBER_STATUS_OPTIONS,
   SUBSCRIBER_STATUS_PENDING,
@@ -173,22 +181,14 @@ describe('серверные поля подписчика', () => {
   })
 
   it('СТОРОЖ: в коллекции серверное поле не объявляется руками', () => {
-    const text = codeOf(join(SRC_ROOT, 'collections', 'Subscribers.ts'))
-    const offenders: string[] = []
-    for (const name of [
-      SUBSCRIBER_STATUS_FIELD,
-      SUBSCRIBER_TOKEN_HASH_FIELD,
-      SUBSCRIBER_SOURCE_FIELD,
-    ]) {
-      if (text.includes(`name: '${name}'`)) offenders.push(`${name}: поле объявлено руками`)
-    }
-    for (const helper of [
-      'subscriberStatusField(',
-      'subscriberTokenHashField(',
-      'subscriberSourceField(',
-    ]) {
-      if (!text.includes(helper)) offenders.push(`${helper}: общий хелпер не взят`)
-    }
+    // ⚠️ ПРАВИЛО — ИЗ ОБЩЕГО МЕСТА (промт КАРМАНА #1357). Копия правила
+    // (`text.includes("name: 'поле'")`) знала ТОЛЬКО одну форму объявления —
+    // одинарные кавычки: объявление в двойных или обратных проходило молча.
+    const offenders = fieldDeclarationOffenders(
+      readFileSync(join(SRC_ROOT, 'collections', 'Subscribers.ts'), 'utf8'),
+      [SUBSCRIBER_STATUS_FIELD, SUBSCRIBER_TOKEN_HASH_FIELD, SUBSCRIBER_SOURCE_FIELD],
+      [subscriberStatusField, subscriberTokenHashField, subscriberSourceField],
+    )
     expect(offenders).toEqual([])
   })
 })
