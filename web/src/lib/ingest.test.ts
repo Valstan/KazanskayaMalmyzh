@@ -25,8 +25,8 @@ import {
 const base = {
   title: 'Заголовок',
   text: 'Первый абзац.\nВторой абзац.\nТретий абзац.',
-  vkPostId: '-1_2',
-  sourceUrl: 'https://vk.com/wall-1_2',
+  postKey: '-1_2',
+  originUrl: 'https://vk.com/wall-1_2',
   videos: [],
   mediaIds: [],
 }

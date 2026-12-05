@@ -3,6 +3,7 @@ import type { Media, Post } from '../payload-types'
 import { findPublished } from './published'
 import { inlineMediaIds } from './RichText'
 import { PUBLISHED_AT_FIELD } from '../fields/publishedAt'
+import { POST_SOURCE_URL_FIELD, postSourceUrlOf } from '../fields/postSource'
 
 // Доступ к новостям для страниц /news и главной. Читает только опубликованное;
 // на пустой БД (CI, dev без базы) возвращает пусто, а не падает — страницы
@@ -37,7 +38,15 @@ export type PostCard = {
   rubric: string | null
   summary: string
   coverUrl: string | null
-  sourceUrl: string | null
+  /**
+   * Ссылка на оригинал — имя берётся из владельца (`fields/postSource.ts`).
+   *
+   * ⚠️ Имя поля коллекции и имя свойства карточки — разные вещи, но здесь они
+   * выведены из ОДНОЙ константы намеренно: карточка несёт ровно то, что лежит
+   * в поле `source.sourceUrl`, и переименование поля должно ломать сборку
+   * читателей, а не тихо оставлять карточку без ссылки (промт КАРМАНА #1239).
+   */
+  [POST_SOURCE_URL_FIELD]: string | null
 }
 
 const mediaUrl = (m: unknown): string | null =>
@@ -152,7 +161,7 @@ export const toCard = (post: Post): PostCard => ({
   rubric: post.rubric ?? null,
   summary: excerpt(post),
   coverUrl: mediaUrl(post.cover),
-  sourceUrl: post.source?.sourceUrl ?? null,
+  [POST_SOURCE_URL_FIELD]: postSourceUrlOf(post),
 })
 
 export async function findPublishedPosts(limit = POSTS_PER_PAGE): Promise<PostCard[]> {

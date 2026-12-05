@@ -6,6 +6,7 @@ import { populatePublishedAt } from '../hooks/populatePublishedAt'
 import { revalidatePost, revalidatePostDelete } from '../hooks/revalidate'
 import { RUBRIC_OPTIONS } from '../lib/rubrics'
 import { publishedAtField } from '../fields/publishedAt'
+import { postSourceGroupField } from '../fields/postSource'
 import { slugField } from '../fields/slug'
 
 // Новости праздника: лента /news и страница /news/<slug>. Наполняется двумя
@@ -82,34 +83,12 @@ export const Posts: CollectionConfig<'posts'> = {
     },
     publishedAtField(),
     slugField(),
-    {
-      name: 'source',
-      type: 'group',
-      label: 'Источник (ВК)',
-      admin: { position: 'sidebar' },
-      fields: [
-        {
-          name: 'vkPostId',
-          type: 'text',
-          label: 'VK post ID',
-          unique: true,
-          index: true,
-          admin: { description: 'Ключ идемпотентности приёмника — повторная доставка не создаёт дубль.' },
-        },
-        {
-          name: 'sourceUrl',
-          type: 'text',
-          label: 'Ссылка на оригинал',
-          validate: (
-            value: string | null | undefined,
-            { siblingData }: { siblingData?: { vkPostId?: string | null } },
-          ) => {
-            if (siblingData?.vkPostId && !value) return 'Для поста из ВК обязательна ссылка на оригинал.'
-            return true
-          },
-        },
-      ],
-    },
+    // Группа «Источник (ВК)» — объявление из владельца (`fields/postSource.ts`):
+    // имя группы, имена её полей и путь до ключа идемпотентности — один контракт
+    // (промт КАРМАНА #1239). Раньше группа и оба её поля были объявлены руками
+    // здесь, а имя «VK post ID» жило ещё и в рантайме (тело записи приёмника и
+    // отбор по ключу идемпотентности).
+    postSourceGroupField(),
   ],
   hooks: {
     beforeChange: [populatePublishedAt],
