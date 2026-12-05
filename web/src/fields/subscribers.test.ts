@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { Subscribers } from '../collections/Subscribers'
-import { codeOf, relPath, sourceFiles, writesFieldName } from '../lib/testSupport'
+import { codeOf, mentionsCollection, relPath, sourceFiles, writesFieldName } from '../lib/testSupport'
 import {
   SUBSCRIBER_STATUS_OPTIONS,
   SUBSCRIBER_STATUS_PENDING,
@@ -233,11 +233,13 @@ describe('сторож: имя серверного поля подписчик�
     // Кто работает с коллекцией — тот и должен брать имена из владельца.
     // Множество «работающих с коллекцией» выводится из самого слага: файл,
     // который упоминает `subscribers`, работает с этой коллекцией.
+    // Правило — ОДНО место (`lib/testSupport.ts` → `mentionsCollection`) и
+    // знает все виды кавычек (промт КАРМАНА #1334).
     const offenders = sourceFiles(SRC_ROOT)
       .filter((file) => !file.includes(`${join('src', 'migrations')}`))
       .filter((file) => file !== resolve(SRC_ROOT, 'fields', 'subscribers.ts'))
       .filter((file) => file !== resolve(SRC_ROOT, 'payload-types.ts'))
-      .filter((file) => codeOf(file).includes(`'subscribers'`))
+      .filter((file) => mentionsCollection(codeOf(file), 'subscribers'))
       .filter((file) =>
         [SUBSCRIBER_STATUS_FIELD, SUBSCRIBER_SOURCE_FIELD].some((name) =>
           writesFieldName(withoutHttpStatus(codeOf(file)), name),

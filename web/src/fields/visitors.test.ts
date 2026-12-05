@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { payloadServerField } from '../access/payloadServerField'
 import { Visitors } from '../collections/Visitors'
-import { codeOf, relPath, sourceFiles, writesFieldName } from '../lib/testSupport'
+import { codeOf, mentionsCollection, relPath, sourceFiles, writesFieldName } from '../lib/testSupport'
 
 import { ESA_SUB_FIELD } from './esaSub'
 import {
@@ -199,11 +199,13 @@ describe('сторож: имя серверного поля записи пос
     // Кто работает с коллекцией — тот и должен брать имена из владельца.
     // Множество «работающих с коллекцией» выводится из самого слага: файл,
     // который упоминает `visitors`, работает с этой коллекцией.
+    // Правило — ОДНО место (`lib/testSupport.ts` → `mentionsCollection`) и
+    // знает все виды кавычек (промт КАРМАНА #1334).
     const offenders = sourceFiles(SRC_ROOT)
       .filter((file) => !file.includes(`${join('src', 'migrations')}`))
       .filter((file) => file !== resolve(SRC_ROOT, 'fields', 'visitors.ts'))
       .filter((file) => file !== resolve(SRC_ROOT, 'payload-types.ts'))
-      .filter((file) => codeOf(file).includes(`'visitors'`))
+      .filter((file) => mentionsCollection(codeOf(file), 'visitors'))
       .filter((file) =>
         [VISITOR_SUBSCRIBED_FIELD, VISITOR_UNSUBSCRIBED_AT_FIELD].some((name) =>
           writesFieldName(codeOf(file), name),

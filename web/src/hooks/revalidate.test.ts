@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import { codeOf, relPath, ruleOffenders, sourceFiles, withoutComments } from '../lib/testSupport'
 
-import { REVALIDATE_TARGETS, revalidatePlan } from './revalidate'
+import { REVALIDATE_TARGETS, planPaths, revalidatePlan } from './revalidate'
 
 // Ревалидация кэша страниц — правило одно на все коллекции.
 //
@@ -93,6 +93,24 @@ describe('план ревалидации', () => {
       { slug: 'odin' },
     )
     expect(plan.quiet).toEqual([])
+  })
+
+  // ⚠️ ПОРЯДОК СБРОСА — ПРЕЖНИЙ (промт КАРМАНА #1334). Два одинаковых цикла
+  // сведения кэша сведены в один, но порядок прежний: сначала те пути, что
+  // в журнале, потом те, что сбрасываются молча. Журнал — прежний: в нём
+  // только `logged`.
+  it('пути сбрасываются в прежнем порядке: сначала в журнал, потом молча', () => {
+    const plan = revalidatePlan(
+      REVALIDATE_TARGETS.posts,
+      { id: 7, slug: 'novyy' },
+      { id: 7, slug: '' },
+    )
+    expect(planPaths(plan)).toEqual(['/', '/news', '/news/novyy', '/news/7'])
+  })
+
+  it('без прежнего адреса порядок прежний же — журнал, потом молча', () => {
+    const plan = revalidatePlan(REVALIDATE_TARGETS.events, { slug: null })
+    expect(planPaths(plan)).toEqual(['/', '/program'])
   })
 })
 

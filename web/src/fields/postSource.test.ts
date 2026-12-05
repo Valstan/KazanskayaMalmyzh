@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { Posts } from '../collections/Posts'
-import { codeOf, relPath, sourceFiles, writesFieldName } from '../lib/testSupport'
+import { codeOf, mentionsCollection, relPath, sourceFiles, writesFieldName, writesValue } from '../lib/testSupport'
 import {
   INGEST_BODY_SOURCE_URL_KEY,
   INGEST_BODY_VK_POST_ID_KEY,
@@ -56,8 +56,15 @@ const SRC_ROOT = join(process.cwd(), 'src')
 // исходник вместе с комментариями, часть — без, а три забыли нормализацию
 // слешей в отчёте.
 
-/** Файлы, которые работают с коллекцией `posts`. */
-const isPostsFile = (file: string): boolean => codeOf(file).includes(`'posts'`)
+/**
+ * Файлы, которые работают с коллекцией `posts`.
+ *
+ * ⚠️ Правило — ОДНО место (`lib/testSupport.ts` → `mentionsCollection`), и
+ * знает ВСЕ виды кавычек. Раньше здесь стояла своя копия проверки, которая
+ * знала только одинарные кавычки: файл, назвавший коллекцию в двойных
+ * кавычках, выпадал из узкого правила целиком (промт КАРМАНА #1334).
+ */
+const isPostsFile = (file: string): boolean => mentionsCollection(codeOf(file), 'posts')
 
 describe('группа «Источник (ВК)» поста', () => {
   it('прежнее: имена группы и полей — как были', () => {
@@ -188,12 +195,13 @@ describe('сторож: контракт группы «Источник (ВК)�
     // владельцем. Отбор по неизвестному пути Payload отвергает проверкой пути
     // запроса, но путь, написанный руками в другом файле, разъехался бы с
     // объявлением тихо: тест поймал бы это, а приёмник — нет.
+    //
+    // ⚠️ Проверка — по ОБЩЕМУ правилу (`writesValue`): любой вид кавычек
+    // ('…', "…", `…`). Своя копия знала только два вида, и обратные кавычки
+    // пропускали (промт КАРМАНА #1334).
     const offenders = sourceFiles(SRC_ROOT)
       .filter((file) => !file.includes(`${join('src', 'migrations')}`))
-      .filter((file) => {
-        const code = codeOf(file)
-        return code.includes(`'${POST_SOURCE_VK_POST_ID_PATH}'`) || code.includes(`"${POST_SOURCE_VK_POST_ID_PATH}"`)
-      })
+      .filter((file) => writesValue(codeOf(file), POST_SOURCE_VK_POST_ID_PATH))
       .map((file) => relPath(file, SRC_ROOT))
     expect(offenders).toEqual([])
   })
@@ -215,6 +223,8 @@ describe('сторож: контракт группы «Источник (ВК)�
   it('в файлах коллекции `posts` имя группы и имя поля «ссылка на оригинал» руками не пишутся', () => {
     // Множество «работающих с коллекцией» выводится из самого слага: файл,
     // который упоминает `posts`, работает с этой коллекцией.
+    // Правило — ОДНО место (`lib/testSupport.ts` → `mentionsCollection`) и
+    // знает все виды кавычек (промт КАРМАНА #1334).
     const allowed = new Set([FIELD_OWNER, BODY_OWNER])
     const offenders = sourceFiles(SRC_ROOT)
       .filter((file) => !file.includes(`${join('src', 'migrations')}`))

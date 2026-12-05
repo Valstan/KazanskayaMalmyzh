@@ -87,11 +87,23 @@ export const revalidatePlan = (
   return { logged, quiet }
 }
 
+/**
+ * Пути плана — в порядке сброса: сначала в журнал, потом молча.
+ *
+ * ⚠️ ЗАЧЕМ ОТДЕЛЬНО (промт КАРМАНА #1334). Сброс делался двумя циклами подряд
+ * (`plan.logged`, потом `plan.quiet`), и оба цикла делали ОДНО И ТО ЖЕ — различались
+ * только тем, что попадает в журнал. Правило «что сбрасываем» было написано
+ * дважды, а читать приходилось два раза одно и то же.
+ *
+ * Теперь список путей — один, и порядок прежний: сначала те, что в журнале,
+ * потом те, что сбрасываются молча.
+ */
+export const planPaths = (plan: RevalidatePlan): string[] => [...plan.logged, ...plan.quiet]
+
 /** Сбросить кэш по плану: сначала в журнал, потом по путям. */
 const applyPlan = (payload: PayloadWithLogger, target: RevalidateTarget, plan: RevalidatePlan) => {
   payload.logger.info(`[revalidate] ${target.label} → ${plan.logged.join(' + ')}`)
-  for (const path of plan.logged) safeRevalidatePath(path, 'page')
-  for (const path of plan.quiet) safeRevalidatePath(path, 'page')
+  for (const path of planPaths(plan)) safeRevalidatePath(path, 'page')
 }
 
 /**
