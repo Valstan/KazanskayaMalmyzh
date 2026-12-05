@@ -1,9 +1,8 @@
-import { readFileSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import { sourceFiles, withoutComments } from './testSupport'
+import { ruleOffenders, writesValue } from './testSupport'
 
 import {
   FACT_KEYS,
@@ -134,16 +133,21 @@ describe('сторож: значение источника факта рука�
     //   • миграции — схема БД (`DEFAULT 'self'`), её не переписывают:
     //     прод-миграции — по слову владельца (#017).
     const SRC_ROOT = join(process.cwd(), 'src')
-    const allowed = new Set([
-      resolve(SRC_ROOT, 'lib/facts.ts'),
-      resolve(SRC_ROOT, 'payload-types.ts'),
-    ])
-    const offenders = sourceFiles(SRC_ROOT)
-      .filter((file) => !allowed.has(file))
-      .filter((file) => !file.includes(`${join('src', 'migrations')}`))
-      .filter((file) => !/\.test\.tsx?$/.test(file))
-      .filter((file) => /['"]self['"]/.test(withoutComments(readFileSync(file, 'utf8'))))
-      .map((file) => relative(SRC_ROOT, file).split('\\').join('/'))
+    const offenders = ruleOffenders(SRC_ROOT, (code) => writesValue(code, 'self'), {
+      allowed: [resolve(SRC_ROOT, 'lib/facts.ts'), resolve(SRC_ROOT, 'payload-types.ts')],
+      skip: (file) => file.includes(`${join('src', 'migrations')}`),
+    })
     expect(offenders).toEqual([])
+  })
+
+  // Таблица примеров (линза §3, стык 28): правило проверки само проверяется.
+  it.each([
+    ["source: 'self'", true],
+    ['source: "self"', true],
+    ["source: 'selfish'", false],
+    ["source: 'other'", false],
+    ['// source: "self"', false],
+  ])('написание %s → нарушение: %s', (snippet, expected) => {
+    expect(writesValue(snippet, 'self')).toBe(expected)
   })
 })

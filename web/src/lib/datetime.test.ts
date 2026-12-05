@@ -1,5 +1,4 @@
-import { readFileSync } from 'node:fs'
-import { dirname, relative, resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
@@ -13,7 +12,7 @@ import {
   formatTimeRange,
   parseDateMs,
 } from './datetime'
-import { sourceFiles } from './testSupport'
+import { callersOf, ruleOffenders, withoutComments } from './testSupport'
 
 // Правило «часы праздника — московские» теперь одно: раньше копия форматтера
 // стояла и в `lib/venues.ts` (карта), и в `ProgramLive.tsx` (программа). Тест
@@ -145,52 +144,54 @@ describe('интервал события', () => {
 // потому, что вывод интервала можно было собрать в любом из них. Сторож не
 // даёт `formatTimeRange` и `eventEndMs` появиться где-то ещё: интервал —
 // это `eventInterval`, и всё.
+//
+// ⚠️ ПРАВИЛО ЧТЕНИЯ — ИЗ ОБЩЕГО МЕСТА (промт КАРМАНА #1292). Раньше проверка
+// «кто вызывает функцию» была написана руками здесь и читала исходник ВМЕСТЕ с
+// комментариями: то есть упоминание имени в комментарии выглядело как вызов,
+// а правило проверяло не факт («здесь вызывают»), а одно написание. Теперь
+// вызовы находятся по КОДУ, обход и путь в отчёте — из `lib/testSupport.ts`
+// (там же: `callersOf`, `ruleOffenders`).
 
-// Общие помощники сторожей: исходники проекта и путь-через-слеш.
-// Слеши нормализованы — на Windows `relative` отдаёт обратные слэши, а
-// ожидания в тестах написаны по-человечески.
 const SRC_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-
-const rel = (file: string): string => relative(SRC_ROOT, file).split('\\').join('/')
-
-/** Кто вызывает функцию из общего модуля (вызов, а не упоминание в комментарии). */
-const callersOf = (name: string): string[] => {
-  const allowed = resolve(SRC_ROOT, 'lib/datetime.ts')
-  return sourceFiles(SRC_ROOT)
-    .filter((file) => file !== allowed)
-    .filter((file) => {
-      const source = readFileSync(file, 'utf8')
-      return new RegExp(`(?<![\\w.])${name}\\s*\\(`).test(source.replace(/^\s*import.*$/gm, ''))
-    })
-    .map(rel)
-}
-
-// Правила даты и интервала — одни и те же по всему проекту: значит, и проверять
-// их надо в одном месте, а не «где написано первым».
+const DATETIME_OWNER = resolve(SRC_ROOT, 'lib/datetime.ts')
 
 describe('интервал собирается в одном месте', () => {
   it('formatTimeRange вызывается только в общем модуле', () => {
-    expect(callersOf('formatTimeRange')).toEqual([])
+    expect(callersOf(SRC_ROOT, 'formatTimeRange', [DATETIME_OWNER])).toEqual([])
   })
 
   it('eventEndMs вызывается только в общем модуле', () => {
-    expect(callersOf('eventEndMs')).toEqual([])
+    expect(callersOf(SRC_ROOT, 'eventEndMs', [DATETIME_OWNER])).toEqual([])
   })
 
   it('интервал берётся одним вызовом — eventInterval', () => {
-    const allowed = resolve(SRC_ROOT, 'lib/datetime.ts')
-    const users = sourceFiles(SRC_ROOT)
-      .filter((file) => file !== allowed)
-      .filter((file) => /eventInterval\s*\(/.test(readFileSync(file, 'utf8')))
-      .map((file) => relative(SRC_ROOT, file).split('\\').join('/'))
     // Программа, карта и разметка — три места, и все три берут общее правило.
-    expect(users.sort()).toEqual([
+    expect(callersOf(SRC_ROOT, 'eventInterval', [DATETIME_OWNER]).sort()).toEqual([
       'app/(frontend)/_components/ProgramLive.tsx',
       'lib/seo.ts',
       'lib/venues.ts',
     ])
   })
 })
+
+// ── Обход сторожа: любое написание копии — нарушение ─────────────────────────
+//
+// Таблица примеров (линза §3, стык 28): правило проверки само проверяется —
+// иначе дыра в нём живёт тихо. Раньше правила «кто вызывает» не имели такой
+// таблицы, и читались как комментарии — то есть сторож проверял не факт.
+
+describe('обход сторожа: вызов находится по коду, а не по упоминанию', () => {
+  it('вызов в коде — вызов', () => {
+    expect(callersOf(SRC_ROOT, 'eventInterval', [DATETIME_OWNER]).length).toBeGreaterThan(0)
+  })
+
+  it('упоминание в комментарии — не вызов', () => {
+    // Тот же код, но вызов спрятан в комментарий: правило его не видит.
+    const commented = '// eventInterval(e.startDate, e.endDate)\nconst a = 1'
+    expect(/eventInterval\s*\(/.test(withoutComments(commented))).toBe(false)
+  })
+})
+
 
 // ── Календарная дата — одна проверка (промт КАРМАНА #979) ───────────────────
 //
@@ -218,20 +219,35 @@ describe('календарная дата', () => {
   })
 
   it('проверка написана в одном месте', () => {
-    const allowed = resolve(SRC_ROOT, 'lib/datetime.ts')
-    const offenders = sourceFiles(SRC_ROOT)
-      .filter((file) => file !== allowed)
-      .filter((file) => /getUTCMonth\(\)\s*\+\s*1\s*===/.test(readFileSync(file, 'utf8')))
-      .map((file) => relative(SRC_ROOT, file).split('\\').join('/'))
+    const offenders = ruleOffenders(
+      SRC_ROOT,
+      (code) => /getUTCMonth\(\)\s*\+\s*1\s*===/.test(code),
+      { allowed: [DATETIME_OWNER] },
+    )
     expect(offenders).toEqual([])
   })
 
   it('проверку календаря зовут и дата праздника, и приёмник', () => {
-    const allowed = resolve(SRC_ROOT, 'lib/datetime.ts')
-    const users = sourceFiles(SRC_ROOT)
-      .filter((file) => file !== allowed)
-      .filter((file) => /calendarDateExists\s*\(/.test(readFileSync(file, 'utf8')))
-      .map((file) => relative(SRC_ROOT, file).split('\\').join('/'))
-    expect(users.sort()).toEqual(['lib/ingest.ts', 'lib/site.ts'])
+    expect(callersOf(SRC_ROOT, 'calendarDateExists', [DATETIME_OWNER]).sort()).toEqual([
+      'lib/ingest.ts',
+      'lib/site.ts',
+    ])
+  })
+})
+
+// ── Обход сторожа: проверка календарной даты написана в одном месте ─────────
+//
+// Таблица примеров (линза §3, стык 28): правило проверки само проверяется.
+
+describe('обход сторожа: проверка календарной даты — одна', () => {
+  it.each([
+    ['const m = probe.getUTCMonth() + 1 === month', true],
+    ['const m = probe.getUTCMonth()+1===month', true],
+    ['const m = probe.getUTCMonth() + 1', false],
+    ['const m = parsed.getUTCMonth() + 1', false],
+    ['// const m = probe.getUTCMonth() + 1 === month', false],
+  ])('написание %s → нарушение: %s', (snippet, expected) => {
+    const detected = /getUTCMonth\(\)\s*\+\s*1\s*===/.test(withoutComments(snippet))
+    expect(detected).toBe(expected)
   })
 })

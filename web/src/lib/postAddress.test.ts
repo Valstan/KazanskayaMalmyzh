@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs'
-import { dirname, relative, resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
 import { postAddress, postHref, postIdFromAddress, postPath } from './postAddress'
-import { sourceFiles, withoutComments } from './testSupport'
+import { ruleOffenders } from './testSupport'
 
 // Адрес материала — один источник.
 //
@@ -88,26 +88,22 @@ describe('путь и ссылка на материал', () => {
 // путь импорта — та же болезнь, что закрывали для рубрик в #1145).
 
 describe('адрес материала — в одном месте', () => {
-  const rel = (file: string): string => relative(SRC_ROOT, file).split('\\').join('/')
-
   it('путь к материалу не собирается руками вне lib/postAddress.ts', () => {
-    const offenders = sourceFiles(SRC_ROOT)
-      .filter((file) => file !== OWNER)
-      .filter((file) => /\/news\//.test(withoutComments(readFileSync(file, 'utf8'))))
-      .map(rel)
+    const offenders = ruleOffenders(SRC_ROOT, (code) => /\/news\//.test(code), {
+      allowed: [OWNER],
+    })
     expect(offenders).toEqual([])
   })
 
   it('правило адреса не переэкспортируется из другого модуля', () => {
     const names = 'postAddress|postPath|postHref|postIdFromAddress'
-    const offenders = sourceFiles(SRC_ROOT)
-      .filter((file) => file !== OWNER)
-      .filter((file) => {
-        const code = withoutComments(readFileSync(file, 'utf8'))
-        return new RegExp(`export\\s+(const|function|async function)\\s+(${names})\\b`).test(code)
-          || new RegExp(`export\\s*\\{[^}]*\\b(${names})\\b`).test(code)
-      })
-      .map(rel)
+    const offenders = ruleOffenders(
+      SRC_ROOT,
+      (code) =>
+        new RegExp(`export\\s+(const|function|async function)\\s+(${names})\\b`).test(code) ||
+        new RegExp(`export\\s*\\{[^}]*\\b(${names})\\b`).test(code),
+      { allowed: [OWNER] },
+    )
     expect(offenders).toEqual([])
   })
 

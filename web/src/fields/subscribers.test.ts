@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
 import { Subscribers } from '../collections/Subscribers'
-import { sourceFiles, withoutComments, writesFieldName } from '../lib/testSupport'
+import { codeOf, relPath, sourceFiles, writesFieldName } from '../lib/testSupport'
 import {
   SUBSCRIBER_STATUS_OPTIONS,
   SUBSCRIBER_STATUS_PENDING,
@@ -45,11 +44,9 @@ import {
 
 const SRC_ROOT = join(process.cwd(), 'src')
 
-/** Файл читается как текст — без комментариев. */
-const codeOf = (file: string): string => withoutComments(readFileSync(file, 'utf8'))
-
-/** Относительный путь файла — как в отчёте сторожа. */
-const rel = (file: string): string => relative(SRC_ROOT, file).split('\\').join('/')
+// ⚠️ ПРАВИЛО ЧТЕНИЯ — ИЗ ОБЩЕГО МЕСТА (промт КАРМАНА #1292). Раньше здесь были
+// свои копии `codeOf` и `rel` — копии одного и того же правила, что и в
+// `lib/testSupport.ts` (см. там про дыру с `//` внутри строкового литерала).
 
 /**
  * HTTP-статус ответа — ДРУГОЙ контракт, а не поле коллекции.
@@ -176,7 +173,7 @@ describe('серверные поля подписчика', () => {
   })
 
   it('СТОРОЖ: в коллекции серверное поле не объявляется руками', () => {
-    const text = readFileSync(join(SRC_ROOT, 'collections', 'Subscribers.ts'), 'utf8')
+    const text = codeOf(join(SRC_ROOT, 'collections', 'Subscribers.ts'))
     const offenders: string[] = []
     for (const name of [
       SUBSCRIBER_STATUS_FIELD,
@@ -228,7 +225,7 @@ describe('сторож: имя серверного поля подписчик�
       .filter((file) => !allowed.has(file))
       .filter((file) => !file.includes(`${join('src', 'migrations')}`))
       .filter((file) => writesFieldName(codeOf(file), SUBSCRIBER_TOKEN_HASH_FIELD))
-      .map(rel)
+      .map((file) => relPath(file, SRC_ROOT))
     expect(offenders).toEqual([])
   })
 
@@ -246,7 +243,7 @@ describe('сторож: имя серверного поля подписчик�
           writesFieldName(withoutHttpStatus(codeOf(file)), name),
         ),
       )
-      .map(rel)
+      .map((file) => relPath(file, SRC_ROOT))
     expect(offenders).toEqual([])
   })
 })

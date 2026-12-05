@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { dirname, relative, resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { generatePayloadCookie } from 'payload'
@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 
 import { Users } from '../collections/Users'
 
-import { sourceFiles } from './testSupport'
+import { ruleOffenders, withoutComments } from './testSupport'
 import { YEARS, yearsIndexDescription } from './years'
 
 import {
@@ -87,6 +87,18 @@ describe('формы даты праздника не расходятся', () 
 
 const WEB_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
+/**
+ * Код файла — без комментариев.
+ *
+ * ⚠️ Правило чтения — из общего места (`lib/testSupport.ts` → `withoutComments`).
+ * Раньше здесь было шесть копий своего фильтра «строка начинается с `//`» — и
+ * они уже разошлись с общим правилом: свой фильтр знал только строки, НАЧИНАЮЩИЕСЯ
+ * с маркера комментария, — то есть дата или год внутри многострочного блочного
+ * комментария попадали в отчёт как текст сайта (линза §3, стык 28).
+ */
+const codeOfFile = (file: string): string =>
+  withoutComments(readFileSync(resolve(WEB_ROOT, file), 'utf8'))
+
 /** Полная дата по-русски, написанная текстом. */
 const DATE_IN_TEXT = /\d{1,2} (?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря) \d{4}/g
 
@@ -146,15 +158,20 @@ describe('дата праздника выводится из одного ме�
   })
 
   it.each(DATE_SOURCES)('в %s нет копии даты праздника', (file) => {
-    const text = readFileSync(resolve(WEB_ROOT, file), 'utf8')
+    const code = codeOfFile(file)
     const allowed = ALLOWED_DATE_LITERALS[file] ?? []
-    const isComment = (line: string): boolean => /^\s*(\/\/|\/\*|\*|\{\/\*)/.test(line)
     // Построчно: дата в комментарии — это не текст сайта (как и год ниже).
     // Раньше проверка шла по всему файлу, и файл с константами (`lib/site.ts`)
     // нельзя было взять под сторож: его докстринг цитирует форматы даты.
-    const unexpected = text
+    //
+    // ⚠️ КОММЕНТАРИИ СНИМАЕТ ОБЩЕЕ ПРАВИЛО (промт КАРМАНА #1292). Здесь была
+    // своя копия фильтра «строка начинается с `//`» — шестая копия одного и того
+    // же, и она уже разошлась с общим (`lib/testSupport.ts` → `withoutComments`):
+    // свой фильтр знал только строки, НАЧИНАЮЩИЕСЯ с маркера, — то есть дата
+    // внутри многострочного блочного комментария попадала в отчёт как текст
+    // сайта. Теперь комментарии снимаются одним правилом на весь проект.
+    const unexpected = code
       .split(/\r?\n/)
-      .filter((line) => !isComment(line))
       .filter((line) => {
         const hits = [...line.matchAll(DATE_IN_TEXT)].map((match) => match[0])
         return hits.some((hit) => !allowed.some((entry) => entry.includes(hit)))
@@ -167,14 +184,12 @@ describe('дата праздника выводится из одного ме�
   // цифрам: «19июля2026» в ссылке на спеку — не дата праздника. Комментарии и
   // ISO-даты внутри кода не смотрим — это не текст сайта.
   it.each(DATE_SOURCES)('в %s нет копии года праздника', (file) => {
-    const text = readFileSync(resolve(WEB_ROOT, file), 'utf8')
+    const code = codeOfFile(file)
     const allowed = ALLOWED_DATE_LITERALS[file] ?? []
     const festYear = FEST_DATE_ISO.slice(0, 4)
     const yearPattern = new RegExp(`(?<![\\p{L}\\d])${festYear}(?![\\p{L}\\d-])`, 'u')
-    const isComment = (line: string): boolean => /^\s*(\/\/|\/\*|\*|\{\/\*)/.test(line)
-    const unexpected = text
+    const unexpected = code
       .split(/\r?\n/)
-      .filter((line) => !isComment(line))
       .filter((line) => yearPattern.test(line))
       .filter((line) => !ALLOWED_YEAR_HINTS.some((hint) => line.toLowerCase().includes(hint)))
       // Разрешённая копия даты — с её годом: год в той же строке относится к
@@ -214,11 +229,9 @@ describe('год следующего праздника выводится из
   })
 
   it.each(NEXT_YEAR_SOURCES)('в %s нет копии года следующего праздника', (file) => {
-    const text = readFileSync(resolve(WEB_ROOT, file), 'utf8')
-    const isComment = (line: string): boolean => /^\s*(\/\/|\/\*|\*|\{\/\*)/.test(line)
-    const unexpected = text
+    const code = codeOfFile(file)
+    const unexpected = code
       .split(/\r?\n/)
-      .filter((line) => !isComment(line))
       .filter((line) => line.includes(NEXT_FEST_YEAR))
     expect(unexpected).toEqual([])
   })
@@ -249,10 +262,7 @@ describe('телефоны оргкомитета — один источник 
       'src/app/llms.txt/route.ts',
       'src/lib/years.ts',
     ]
-    const offenders = consumers.filter((file) => {
-      const text = readFileSync(resolve(WEB_ROOT, file), 'utf8')
-      return /83347|7833472/.test(text)
-    })
+    const offenders = consumers.filter((file) => /83347|7833472/.test(codeOfFile(file)))
     expect(offenders).toEqual([])
   })
 })
@@ -278,12 +288,10 @@ describe('источник официальной афиши — один адр
       // Разметка: адрес там только в комментарии — и комментарий сторож не видит.
       'src/lib/seo.ts',
     ]
-    const isComment = (line: string): boolean => /^\s*(\/\/|\/\*|\*|\{\/\*)/.test(line)
     const offenders = consumers.filter((file) => {
-      const text = readFileSync(resolve(WEB_ROOT, file), 'utf8')
-      return text
+      const code = codeOfFile(file)
+      return code
         .split(/\r?\n/)
-        .filter((line) => !isComment(line))
         .some((line) => line.includes('217788511_5327'))
     })
     expect(offenders).toEqual([])
@@ -313,17 +321,9 @@ describe('источник официальной афиши — один адр
 describe('подпись фотоархива оргкомитета — один источник', () => {
   it('подпись не написана руками больше нигде', () => {
     const SRC_ROOT = resolve(WEB_ROOT, 'src')
-    const allowed = resolve(SRC_ROOT, 'lib/site.ts')
-    const isComment = (line: string): boolean => /^\s*(\/\/|\/\*|\*|\{\/\*)/.test(line)
-    const offenders = sourceFiles(SRC_ROOT)
-      .filter((file) => file !== allowed)
-      .filter((file) =>
-        readFileSync(file, 'utf8')
-          .split(/\r?\n/)
-          .filter((line) => !isComment(line))
-          .some((line) => line.includes(GALLERY_ATTRIBUTION)),
-      )
-      .map((file) => relative(SRC_ROOT, file).split('\\').join('/'))
+    const offenders = ruleOffenders(SRC_ROOT, (code) => code.includes(GALLERY_ATTRIBUTION), {
+      allowed: [resolve(SRC_ROOT, 'lib/site.ts')],
+    })
     expect(offenders).toEqual([])
   })
 
@@ -394,11 +394,9 @@ describe('тема карнаваля — один источник (разбо�
   it.each(THEME_SOURCES.filter((file) => !THEME_ALLOWED.has(file)))(
     'в %s нет копии темы года',
     (file) => {
-      const text = readFileSync(resolve(WEB_ROOT, file), 'utf8')
-      const isComment = (line: string): boolean => /^\s*(\/\/|\/\*|\*|\{\/\*)/.test(line)
-      const unexpected = text
+      const code = codeOfFile(file)
+      const unexpected = code
         .split(/\r?\n/)
-        .filter((line) => !isComment(line))
         .filter((line) => line.includes(bareTheme))
       expect(unexpected).toEqual([])
     },

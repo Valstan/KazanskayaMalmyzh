@@ -1,0 +1,164 @@
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { describe, expect, it } from 'vitest'
+
+import {
+  callersOf,
+  codeOf,
+  relPath,
+  ruleOffenders,
+  sourceFiles,
+  withoutComments,
+  writesFieldName,
+  writesValue,
+} from './testSupport'
+
+// Правила чтения проекта — ОДНО место (`lib/testSupport.ts`).
+//
+// ⚠️ ПОЧЕМУ У ЭТОГО МОДУЛЯ СВОЙ ТЕСТ (промт КАРМАНА #1292). Сторож, который
+// проверяет правило, должен быть проверен сам: иначе дыра в нём живёт тихо.
+// Раньше правило «прочитать исходник без комментариев» было написано руками в
+// семи местах, и дыра в нём (обрезка строки по `//` внутри строкового
+// литерала) прошла мимо ВСЕХ сторожей: отчёт был зелёный при красном факте.
+//
+// Здесь — таблица примеров: что считается нарушением, а что нет (линза §3,
+// стык 28: «у каждого сторожа есть таблица примеров»).
+
+const SRC_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+
+describe('исходник без комментариев', () => {
+  it('комментарий до конца строки снимается', () => {
+    const code = withoutComments('const a = 1 // пояснение')
+    expect(code.trimEnd()).toBe('const a = 1')
+    expect(code).not.toContain('пояснение')
+  })
+
+  it('блочный комментарий снимается целиком', () => {
+    const code = withoutComments('/* пояснение\nвторая строка */const a = 1')
+    expect(code).not.toContain('пояснение')
+    expect(code).not.toContain('вторая строка')
+    expect(code.trimEnd().endsWith('const a = 1')).toBe(true)
+  })
+
+  it('номера строк сохраняются: комментарий не съедает строку', () => {
+    const code = withoutComments('/* a\nb\nc */\nconst a = 1')
+    expect(code.split('\n')).toHaveLength(4)
+  })
+
+  // ⚠️ ГЛАВНАЯ ДЫРА, БЫВШАЯ В МОДУЛЕ (замер 05.12). Прежняя реализация резала
+  // строку по первому `//` — даже если он стоял ВНУТРИ строкового литерала. То
+  // есть всё, что стояло на той же строке дальше, становилось невидимым для
+  // сторожа, и копия имени поля проходила молча.
+  it('«//» внутри строкового литерала — не комментарий: строка не режется', () => {
+    const code = "const data = { source: 'https://vk.com/wall-1_2', tokenHash: 'abc' }"
+    expect(withoutComments(code)).toBe(code)
+    expect(withoutComments(code)).toContain('tokenHash')
+  })
+
+  it('«//» внутри шаблонной строки — тоже не комментарий', () => {
+    const code = 'const url = `https://${host}/news`'
+    expect(withoutComments(code)).toBe(code)
+  })
+
+  it('кавычка в регулярном выражении не путает разбор', () => {
+    const code = "const re = /['\"]/; const after = 'tokenHash'"
+    expect(withoutComments(code)).toBe(code)
+  })
+
+  it('комментарий после кода снимается, а код перед ним — остаётся', () => {
+    const code = withoutComments('const tokenHash = 1 // имя поля пишем руками')
+    expect(code).toContain('const tokenHash = 1')
+    expect(code).not.toContain('пишем руками')
+  })
+
+  it('строка не режется по «//» и на строке с экранированной кавычкой', () => {
+    const code = "const s = 'it\\'s // not a comment'"
+    expect(withoutComments(code)).toBe(code)
+  })
+})
+
+describe('значение, написанное руками', () => {
+  it.each([
+    ["'published'", true],
+    ['"published"', true],
+    ['`published`', true],
+    ["'Published'", false],
+    ["'publishedly'", false],
+    ['published', false],
+  ])('написание %s → нарушение: %s', (snippet, expected) => {
+    expect(writesValue(snippet, 'published')).toBe(expected)
+  })
+
+  it('в комментарии значения нет — сторож смотрит код', () => {
+    expect(writesValue("// раньше было 'published'\nconst a = 1", 'published')).toBe(false)
+  })
+
+  // ⚠️ Упоминание значения ВНУТРИ чужой строки — не копия контракта: описание
+  // поля вправе цитировать значение («Источник — `self` (сам)…»). Сравнивать
+  // надо само значение, а не любое его упоминание.
+  it('упоминание значения внутри чужой строки — не нарушение', () => {
+    // Описание поля в админке — строковый литерал, внутри которого значение
+    // процитировано (обратные кавычки — часть текста описания).
+    const description = "description: 'Источник — `self` (сам), `doc:<ref>`'"
+    expect(writesValue(description, 'self')).toBe(false)
+    expect(writesValue("'self'", 'self')).toBe(true)
+  })
+})
+
+describe('имя поля, написанное руками', () => {
+  it.each([
+    ["{ tokenHash: 'abc' }", true],
+    ['{ url: "https://x", tokenHash: "abc" }', true],
+    ['{ tokenHash }', true],
+    ["'tokenHash'", true],
+    ['tokenHash?: string | null', false],
+  ])('написание %s → нарушение: %s', (snippet, expected) => {
+    expect(writesFieldName(snippet, 'tokenHash')).toBe(expected)
+  })
+
+  it('копия поля после адреса на той же строке — видна (была дыра)', () => {
+    const code = "const data = { source: 'https://vk.com/wall-1_2', tokenHash: 'abc' }"
+    expect(writesFieldName(code, 'tokenHash')).toBe(true)
+  })
+})
+
+describe('обход проекта', () => {
+  it('исходники — без тестов', () => {
+    const files = sourceFiles(SRC_ROOT)
+    expect(files.length).toBeGreaterThan(0)
+    expect(files.some((file) => /\.test\.tsx?$/.test(file))).toBe(false)
+  })
+
+  it('путь в отчёте — со слешами на любой системе', () => {
+    expect(relPath(`${SRC_ROOT}/a/b.ts`, SRC_ROOT)).toBe('a/b.ts')
+  })
+
+  it('вызовы находятся по коду, а не по упоминанию в комментарии', () => {
+    // `eventInterval` — общий модуль; его зовут ровно три места.
+    expect(callersOf(SRC_ROOT, 'eventInterval', [resolve(SRC_ROOT, 'lib/datetime.ts')]).sort()).toEqual([
+      'app/(frontend)/_components/ProgramLive.tsx',
+      'lib/seo.ts',
+      'lib/venues.ts',
+    ])
+  })
+
+  it('нарушения собираются одним местом: обход, «кому можно» и путь', () => {
+    const offenders = ruleOffenders(
+      SRC_ROOT,
+      (code) => code.includes('eventInterval('),
+      { allowed: [resolve(SRC_ROOT, 'lib/datetime.ts')] },
+    )
+    expect(offenders.sort()).toEqual([
+      'app/(frontend)/_components/ProgramLive.tsx',
+      'lib/seo.ts',
+      'lib/venues.ts',
+    ])
+  })
+
+  it('код файла читается без комментариев', () => {
+    const code = codeOf(resolve(SRC_ROOT, 'lib/datetime.ts'))
+    expect(code).not.toContain('⚠️')
+    expect(code).toContain('export const eventInterval')
+  })
+})

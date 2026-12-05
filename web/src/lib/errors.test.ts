@@ -1,11 +1,10 @@
-import { readFileSync } from 'node:fs'
-import { dirname, relative, resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
 import { errorAsIs, errorOrText, errorReason } from './errors'
-import { sourceFiles, withoutComments } from './testSupport'
+import { ruleOffenders, withoutComments } from './testSupport'
 
 // Причина отказа — ОДНО правило на проект (промт КАРМАНА #1111).
 //
@@ -51,11 +50,9 @@ const SRC_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 describe('сторож: причина отказа — один модуль', () => {
   it('вне lib/errors.ts правило не пишут своей строкой', () => {
-    const allowed = resolve(SRC_ROOT, 'lib/errors.ts')
-    const offenders = sourceFiles(SRC_ROOT)
-      .filter((file) => file !== allowed)
-      .filter((file) => checksErrorClass(readFileSync(file, 'utf8')))
-      .map((file) => relative(SRC_ROOT, file))
+    const offenders = ruleOffenders(SRC_ROOT, (code) => checksErrorClass(code), {
+      allowed: [resolve(SRC_ROOT, 'lib/errors.ts')],
+    })
     expect(offenders).toEqual([])
   })
 })

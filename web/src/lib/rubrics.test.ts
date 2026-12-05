@@ -1,12 +1,11 @@
-import { readFileSync } from 'node:fs'
-import { dirname, relative, resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
 import { Posts } from '../collections/Posts'
 
-import { sourceFiles } from './testSupport'
+import { codeOf, ruleOffenders } from './testSupport'
 import { RUBRIC_LABEL, RUBRIC_OPTIONS, RUBRIC_VALUES, RUBRICS, rubricLabel } from './rubrics'
 
 // Рубрики новостей — один источник.
@@ -90,8 +89,8 @@ describe('рубрики новостей — один источник', () => 
       'src/app/(frontend)/_components/RubricBadge.tsx',
     ]
     const offenders = consumers.filter((file) => {
-      const text = readFileSync(resolve(WEB_ROOT, file), 'utf8')
-      return !/from '[^']*rubrics'/.test(text)
+      const code = codeOf(resolve(WEB_ROOT, file))
+      return !/from '[^']*rubrics'/.test(code)
     })
     expect(offenders).toEqual([])
   })
@@ -102,8 +101,8 @@ describe('рубрики новостей — один источник', () => 
       'src/app/(frontend)/news/[slug]/page.tsx',
     ]
     const offenders = consumers.filter((file) => {
-      const text = readFileSync(resolve(WEB_ROOT, file), 'utf8')
-      return !/from '[^']*RubricBadge'/.test(text)
+      const code = codeOf(resolve(WEB_ROOT, file))
+      return !/from '[^']*RubricBadge'/.test(code)
     })
     expect(offenders).toEqual([])
   })
@@ -112,12 +111,14 @@ describe('рубрики новостей — один источник', () => 
   // условие «рубрика есть И известна» было написано в двух файлах, и правка
   // одного оставляла второе старое — а это правило ПОКАЗА: неизвестная
   // рубрика перестала бы прятаться в ленте, но осталась бы на странице.
+  //
+  // ⚠️ ПРАВИЛО ЧТЕНИЯ — ИЗ ОБЩЕГО МЕСТА (промт КАРМАНА #1292): сторож читает
+  // КОД, а не комментарии (линза §3, стык 28) — иначе упоминание правила в
+  // комментарии выглядело бы как его копия.
   it('подпись рубрики не ищется по карте вне lib/rubrics.ts', () => {
-    const allowed = resolve(WEB_ROOT, 'src/lib/rubrics.ts')
-    const offenders = sourceFiles(resolve(WEB_ROOT, 'src'))
-      .filter((file) => file !== allowed)
-      .filter((file) => /RUBRIC_LABEL\s*\[/.test(readFileSync(file, 'utf8')))
-      .map((file) => relative(resolve(WEB_ROOT, 'src'), file).split('\\').join('/'))
+    const offenders = ruleOffenders(resolve(WEB_ROOT, 'src'), (code) => /RUBRIC_LABEL\s*\[/.test(code), {
+      allowed: [resolve(WEB_ROOT, 'src/lib/rubrics.ts')],
+    })
     expect(offenders).toEqual([])
   })
 })

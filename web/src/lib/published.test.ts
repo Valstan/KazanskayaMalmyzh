@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs'
-import { dirname, relative, resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it, vi } from 'vitest'
 
 import { readPublished, type PublishedReader } from './published'
 import { PUBLISHED_WHERE, publishedWhere } from './publishedWhere'
-import { sourceFiles } from './testSupport'
+import { codeOf, relPath, ruleOffenders, withoutComments } from './testSupport'
 
 // Читатель published-документов — общий путь для /program, /map, /gallery.
 // Проверяем то, что раньше было копией в трёх страницах и что молча ломало
@@ -149,11 +149,11 @@ const isEventsQuery = (line: string): boolean => {
 
 describe('афиша читается одним хелпером', () => {
   it('коллекцию events читает только lib/published.ts', () => {
-    const allowed = resolve(SRC_ROOT, 'lib/published.ts')
-    const offenders = sourceFiles(SRC_ROOT)
-      .filter((file) => file !== allowed)
-      .filter((file) => readFileSync(file, 'utf8').split(/\r?\n/).some(isEventsQuery))
-      .map((file) => relative(SRC_ROOT, file))
+    const offenders = ruleOffenders(
+      SRC_ROOT,
+      (code) => code.split(/\r?\n/).some(isEventsQuery),
+      { allowed: [resolve(SRC_ROOT, 'lib/published.ts')] },
+    )
     expect(offenders).toEqual([])
   })
 })
@@ -170,6 +170,11 @@ describe('афиша читается одним хелпером', () => {
 // То есть сторож проверял не свойство («здесь читают коллекцию events»), а
 // одно написание строки. Проверка теперь — по факту: любое написание запроса
 // коллекции `events` вне `lib/published.ts` — нарушение.
+//
+// ⚠️ И ЧТО БЫЛО ЕЩЁ ОДНО (промт КАРМАНА #1292). Сторож читал исходник ВМЕСТЕ с
+// комментариями, то есть правило «сторож смотрит код, а не комментарий» (линза
+// §3, стык 28) было написано в проекте — но не выполнялось. Теперь читается
+// код (`lib/testSupport.ts` → `ruleOffenders`).
 
 describe('обход сторожа: любое написание запроса афиши — нарушение', () => {
   it.each([
@@ -198,16 +203,58 @@ describe('обход сторожа: любое написание запрос�
 //
 // Теперь текст правила один (`lib/publishedWhere.ts`), а сторож не даёт ему
 // размножиться снова.
+//
+// ⚠️ БЫЛА ОДНА СИНТАКСИЧЕСКАЯ ФОРМА (промт КАРМАНА #1292, замер 05.12).
+// Сторож искал `_status: { equals: 'published' }` — только одинарные кавычки.
+// Копия правила, написанная иначе, проходила сторож МОЛЧА:
+//
+//   • `_status: { equals: "published" }` — двойные кавычки;
+//   • `_status: { equals: 'published' }` с другими пробелами.
+//
+// То есть сторож проверял не свойство («здесь выписано условие published»), а
+// одно написание строки — и отчёт был зелёный при красном факте. Ровно та же
+// болезнь, что чинили для запроса афиши выше (#1188) и для правила роли: копия
+// одного правила, написанная иначе, проходит сторож молча.
+//
+// Теперь проверка — ПО ФАКТУ: условие published, написанное руками, — это
+// поле `_status` со значением `published`; кавычки и пробелы не важны.
+
+/** Написано ли условие published руками — ЛЮБЫМ написанием. */
+const writesPublishedRule = (text: string): boolean =>
+  /_status\s*:\s*\{\s*equals\s*:\s*['"`]published['"`]\s*\}/.test(withoutComments(text))
 
 describe('правило published написано в одном месте', () => {
-  const RULE = /_status:\s*\{\s*equals:\s*'published'\s*\}/
-
   it('нигде, кроме общего модуля, условие не выписано руками', () => {
-    const allowed = resolve(SRC_ROOT, 'lib/publishedWhere.ts')
-    const offenders = sourceFiles(SRC_ROOT)
-      .filter((file) => file !== allowed)
-      .filter((file) => RULE.test(readFileSync(file, 'utf8')))
-      .map((file) => relative(SRC_ROOT, file))
+    const offenders = ruleOffenders(SRC_ROOT, writesPublishedRule, {
+      allowed: [resolve(SRC_ROOT, 'lib/publishedWhere.ts')],
+    })
     expect(offenders).toEqual([])
+  })
+})
+
+// ── Обход сторожа: любое написание условия published — нарушение ─────────────
+//
+// Таблица примеров (линза §3, стык 28): правило проверки само проверяется —
+// иначе дыра в нём живёт тихо (как и случилось: двойные кавычки проходили
+// сторож молча десять раундов подряд).
+
+describe('обход сторожа: любое написание условия published — нарушение', () => {
+  it.each([
+    ["where: { _status: { equals: 'published' } }", true],
+    ['where: { _status: { equals: "published" } }', true],
+    ['where: { _status:{equals:"published"} }', true],
+    ['where: { _status: { equals: `published` } }', true],
+    ["where: { _status: { equals: 'draft' } }", false],
+    ["where: { slug: { equals: 'published' } }", false],
+    ['// _status: { equals: "published" }', false],
+  ])('написание %s → нарушение: %s', (snippet, expected) => {
+    expect(writesPublishedRule(snippet)).toBe(expected)
+  })
+
+  it('сторож смотрит код, а не комментарий', () => {
+    const file = resolve(SRC_ROOT, 'lib/publishedWhere.ts')
+    expect(codeOf(file)).not.toContain('⚠️')
+    expect(relPath(file, SRC_ROOT)).toBe('lib/publishedWhere.ts')
+    expect(readFileSync(file, 'utf8')).toContain('⚠️')
   })
 })

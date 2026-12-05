@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs'
-import { dirname, relative, resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
-import { sourceFiles, withoutComments } from '../lib/testSupport'
+import { ruleOffenders, withoutComments } from '../lib/testSupport'
 
 import { adminOnly } from './adminOnly'
 import { adminOrEditor } from './adminOrEditor'
@@ -67,11 +66,9 @@ describe('сторож: своя копия проверки роли не по�
   // разрешён ровно один файл: сам `access/roles.ts` — правило.
   it('во всём проекте проверка роли — только через roles.ts', () => {
     const SRC_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-    const allowed = resolve(SRC_ROOT, 'access/roles.ts')
-    const offenders = sourceFiles(SRC_ROOT)
-      .filter((file) => file !== allowed)
-      .filter((file) => readsRoles(readFileSync(file, 'utf8')))
-      .map((file) => relative(SRC_ROOT, file).split('\\').join('/'))
+    const offenders = ruleOffenders(SRC_ROOT, (code) => readsRoles(code), {
+      allowed: [resolve(SRC_ROOT, 'access/roles.ts')],
+    })
     expect(offenders).toEqual([])
   })
 })
