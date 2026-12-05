@@ -61,8 +61,20 @@ export const sourceFiles = (dir: string): string[] => {
   return out
 }
 
-/** Что нашёл разбор: код без комментариев и строковые литералы. */
-type Scan = { code: string; literals: string[] }
+/**
+ * Что нашёл разбор: код без комментариев и строковые литералы.
+ *
+ * ⚠️ `spans` — ГДЕ стоит литерал (промт КАРМАНА #1385). Одного содержимого
+ * мало: строка `"/news/postAddress"` содержит имя модуля, но это НЕ импорт.
+ * Позиция литерала отличает «спецификатор модуля» от «просто строка с таким
+ * же окончанием». Смещения в `spans` — по исходному тексту: разбор сохраняет
+ * длину (комментарии заменяются пробелами, литералы копируются как есть).
+ */
+type Scan = {
+  code: string
+  literals: string[]
+  spans: { start: number; end: number; content: string }[]
+}
 
 /**
  * Разбор исходника: снимает комментарии и собирает строковые литералы.
@@ -90,6 +102,7 @@ type Scan = { code: string; literals: string[] }
 const scan = (text: string): Scan => {
   let code = ''
   const literals: string[] = []
+  const spans: { start: number; end: number; content: string }[] = []
   let i = 0
   const n = text.length
 
@@ -110,7 +123,9 @@ const scan = (text: string): Scan => {
       if (c === quote) break
     }
     const stop = Math.min(j, n)
-    literals.push(text.slice(start + 1, Math.max(start + 1, stop - 1)))
+    const content = text.slice(start + 1, Math.max(start + 1, stop - 1))
+    literals.push(content)
+    spans.push({ start, end: stop, content })
     code += text.slice(start, stop)
     return stop
   }
@@ -178,7 +193,7 @@ const scan = (text: string): Scan => {
     code += ch
     i += 1
   }
-  return { code, literals }
+  return { code, literals, spans }
 }
 
 /**
@@ -437,3 +452,122 @@ export const fieldDeclarationOffenders = (
  */
 export const mentionsCollection = (text: string, slug: string): boolean =>
   stringLiterals(text).some((literal) => literal === slug)
+
+// ── Второй путь импорта: «правило — один источник, один путь» ───────────────
+//
+// ⚠️ ЗАЧЕМ (промт КАРМАНА #1385, замер 05.12). Правило «как адресоваться
+// материалу» было написано дважды, и копии разошлись (промт #1279). Владельца
+// свели к одному месту (`lib/postAddress.ts`), и сторож появился: «правило не
+// переэкспортируется из другого модуля». То есть у правила должен быть ОДИН
+// путь импорта — иначе правка одного места оставляла другие старыми.
+//
+// ⚠️ ДЫРА БЫЛА В ФОРМЕ, КОТОРУЮ ЗНАЛ СТОРОЖ (промт КАРМАНА #1385). Проверка
+// «не переэкспортируется» знала ДВЕ формы:
+//
+//   • `export const postPath = …` / `export function postPath(…)`;
+//   • `export { postPath }` (и `export { postPath } from '…'`).
+//
+// А третья форма — ЗВЁЗДНЫЙ переэкспорт `export * from './postAddress'` —
+// проходила сторож МОЛЧА: отчёт зелёный при красном факте. А это ровно тот
+// второй путь импорта, ради которого сторож и написан: потребитель мог бы
+// взять `postPath` из другого модуля, и правило снова разъехалось бы при первой
+// же правке — молча.
+//
+// ⚠️ ГРАНИЦА НАЗВАНА ЧЕСТНО. Ловится переэкспорт из модуля-владельца и
+// переэкспорт под ИМЕНАМИ правила. Транзитивный случай (владелец правила сам
+// переэкспортирован куда-то третье) не ловится: это уже другой файл правила,
+// и такой случай — отдельная правка, а не молчаливая дыра сторожа.
+
+/** Имя модуля — последний сегмент пути: `'./lib/postAddress'` → `postAddress`. */
+const moduleNameOf = (specifier: string): string =>
+  specifier.split('/').filter(Boolean).pop() ?? ''
+
+/** Регулярка целиком — как в `callersOf`: перед именем не буква и не точка. */
+const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * Владелец правила — для сторожа «второго пути импорта».
+ *
+ * `names` — имена экспортов правила (как их зовут потребители);
+ * `module` — имя модуля-владельца (без пути): `'postAddress'`.
+ */
+export type RuleOwner = {
+  /** Имена экспортов правила. */
+  names: string[]
+  /** Имя модуля-владельца: `'postAddress'`. */
+  module: string
+}
+
+/**
+ * Переэкспортирует ли файл правило — ЛЮБОЙ формой.
+ *
+ * Три формы, и раньше знались две:
+ *
+ *   • звёздный переэкспорт владельца — `export * from './postAddress'`
+ *     (и `export * as ns from './postAddress'`);
+ *   • именованный переэкспорт — `export { postPath }`, `export { postPath as p }`,
+ *     `export { postPath } from '…'`;
+ *   • своя копия под тем же именем — `export const postPath = …`.
+ *
+ * ⚠️ ЧИТАЕТСЯ КОД: комментарий с упоминанием `export { postPath }` — это описание
+ * правила, а не его копия (линза §3, стык 28).
+ */
+export const reexportsRule = (text: string, owner: RuleOwner): boolean => {
+  const code = withoutComments(text)
+  const names = owner.names.map(escapeRegExp).join('|')
+
+  // Звёздный переэкспорт: имена при этом НЕИЗВЕСТНЫ, поэтому ловим по модулю.
+  const star = /\bexport\s*\*(?:\s+as\s+[A-Za-z_$][\w$]*)?\s*from\s*(['"])([^'"]+)\1/g
+  for (const match of code.matchAll(star)) {
+    if (moduleNameOf(match[2] as string) === owner.module) return true
+  }
+
+  // Именованный переэкспорт — по именам правила (с источником или без).
+  if (new RegExp(`\\bexport\\s*(?:type\\s+)?\\{[^}]*\\b(${names})\\b`).test(code)) return true
+
+  // Своя копия правила под тем же именем.
+  if (
+    new RegExp(
+      `\\bexport\\s+(?:declare\\s+)?(?:const|let|var|function|async\\s+function|class|type|interface|enum)\\s+(${names})\\b`,
+    ).test(code)
+  ) {
+    return true
+  }
+
+  return false
+}
+
+/**
+ * Тянет ли файл правило из модуля-владельца.
+ *
+ * ⚠️ ПО СОДЕРЖИМОМУ ЛИТЕРАЛА, а не по написанной строке (промт КАРМАНА #1385).
+ * Прежняя проверка в `lib/postAddress.test.ts` искала `from '[^']*postAddress'` —
+ * то есть знала ТОЛЬКО одинарные кавычки. Отсюда две беды:
+ *
+ *   • честный импорт в двойных кавычках (`from "../lib/postAddress"`) считался
+ *     ОТСУТСТВИЕЮ импорта — то есть сторож ругался на исправный файл;
+ *   • правило читало СЫРОЙ исходник (`readFileSync`), и упоминание импорта в
+ *     КОММЕНТАРИИ считалось импортом: файл без всякого импорта проходил сторож
+ *     как добросовестный потребитель. Это ложный зелёный — отчёт «нарушений
+ *     нет» при красном факте.
+ *
+ * Теперь: сравнивается содержимое литерала (любой вид кавычек), а комментарии
+ * сняты — то есть правило смотрит факт, а не написание.
+ *
+ * ⚠️ И ПО ПОЗИЦИИ, А НЕ ТОЛЬКО ПО СОДЕРЖИМОМУ. Строка `"/news/postAddress"`
+ * содержит имя модуля, но это НЕ импорт. Поэтому литерал должен ещё и стоять
+ * на месте спецификатора модуля: после `from`, после `import` или после
+ * `import(`. Переэкспорт (`export … from '…'`) — это не импорт: его ловит
+ * `reexportsRule`, а не это правило.
+ */
+export const importsModule = (text: string, moduleName: string): boolean => {
+  const { code, spans } = scan(text)
+  return spans.some((span) => {
+    if (moduleNameOf(span.content.trim()) !== moduleName) return false
+    const before = code.slice(Math.max(0, span.start - 400), span.start)
+    // Спецификатор модуля стоит после `from`, `import` или `import(`.
+    if (!/(?:^|[\s;})])(?:from|import)\s*\(?\s*$/.test(before)) return false
+    // `export … from '…'` — это переэкспорт, а не импорт.
+    return before.lastIndexOf('import') > before.lastIndexOf('export')
+  })
+}

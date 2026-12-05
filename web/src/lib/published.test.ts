@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { readPublished, type PublishedReader } from './published'
 import { isPublishedStatus, PUBLISHED_STATUS, PUBLISHED_WHERE, publishedWhere } from './publishedWhere'
-import { codeOf, relPath, ruleOffenders, writesValue, withoutComments } from './testSupport'
+import { codeOf, relPath, reexportsRule, ruleOffenders, writesValue, withoutComments } from './testSupport'
 
 // Читатель published-документов — общий путь для /program, /map, /gallery.
 // Проверяем то, что раньше было копией в трёх страницах и что молча ломало
@@ -280,6 +280,26 @@ describe('правило published написано в одном месте', (
         resolve(SRC_ROOT, 'lib/publishedWhere.ts'),
         resolve(SRC_ROOT, 'payload-types.ts'),
       ],
+    })
+    expect(offenders).toEqual([])
+  })
+
+  // ⚠️ ВТОРОЙ ПУТЬ ИМПОРТА (промт КАРМАНА #1385). Правило published — граница
+  // «что видит посетитель», и у него должен быть ОДИН путь импорта: модуль
+  // `lib/published.ts` когда-то переэкспортировал его (`PUBLISHED_WHERE`,
+  // `publishedWhere`), и правило разъезжалось при первой же правке.
+  //
+  // Сторожа «не переэкспортировано» у владельца не было вовсе — то есть
+  // переэкспорт вернулся бы молча. Проверка — общая
+  // (`lib/testSupport.ts` → `reexportsRule`): знает ВСЕ формы, включая
+  // звёздную (`export * from './publishedWhere'`).
+  it('правило published не переэкспортируется из другого модуля', () => {
+    const owner = {
+      names: ['PUBLISHED_STATUS', 'PUBLISHED_WHERE', 'publishedWhere', 'isPublishedStatus'],
+      module: 'publishedWhere',
+    }
+    const offenders = ruleOffenders(SRC_ROOT, (code) => reexportsRule(code, owner), {
+      allowed: [resolve(SRC_ROOT, 'lib/publishedWhere.ts')],
     })
     expect(offenders).toEqual([])
   })

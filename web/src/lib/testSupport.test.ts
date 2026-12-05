@@ -9,7 +9,9 @@ import {
   codeOf,
   declaresFieldByHand,
   fieldDeclarationOffenders,
+  importsModule,
   mentionsCollection,
+  reexportsRule,
   relPath,
   ruleOffenders,
   sourceFiles,
@@ -235,7 +237,6 @@ describe('обход проекта', () => {
     expect(files.length).toBeGreaterThan(0)
     expect(files.some((file) => /\.test\.tsx?$/.test(file))).toBe(false)
   })
-
   it('путь в отчёте — со слешами на любой системе', () => {
     expect(relPath(`${SRC_ROOT}/a/b.ts`, SRC_ROOT)).toBe('a/b.ts')
   })
@@ -266,5 +267,89 @@ describe('обход проекта', () => {
     const code = codeOf(resolve(SRC_ROOT, 'lib/datetime.ts'))
     expect(code).not.toContain('⚠️')
     expect(code).toContain('export const eventInterval')
+  })
+})
+
+// ── Второй путь импорта (промт КАРМАНА #1385) ───────────────────────────────
+//
+// ⚠️ ДЫРА, БЫВШАЯ В ПРАВИЛЕ ПРОВЕРКИ. Проверка «правило не переэкспортируется
+// из другого модуля» знала ДВЕ формы (`export const postPath = …` и
+// `export { postPath }`), а звёздный переэкспорт `export * from './postAddress'`
+// проходил сторож МОЛЧА. А это ровно тот второй путь импорта, ради которого
+// сторож и написан.
+
+const ADDRESS_OWNER = {
+  names: ['postAddress', 'postPath', 'postHref', 'postIdFromAddress'],
+  module: 'postAddress',
+}
+
+describe('второй путь импорта', () => {
+  it.each([
+    // Звёздный переэкспорт владельца — форма, которую сторож НЕ знал.
+    ["export * from './postAddress'", true],
+    ["export * as address from './postAddress'", true],
+    ["export * from '../lib/postAddress'", true],
+    ['export * from "@/lib/postAddress"', true],
+    // Именованный переэкспорт.
+    ["export { postPath }", true],
+    ["export { postPath as address }", true],
+    ["export { postPath } from './postAddress'", true],
+    ["export { postAddress, postPath } from './postAddress'", true],
+    ["export type { postPath } from './postAddress'", true],
+    // Своя копия правила под тем же именем.
+    ['export const postPath = () => "/news/1"', true],
+    ['export function postPath() {}', true],
+    // Чужое правило и чужая форма — не нарушение.
+    ["export * from './postSomethingElse'", false],
+    ["export { otherPath } from './postAddress'", false],
+    ['export const otherPath = () => 1', false],
+    // Комментарий — описание правила, а не его копия.
+    ["// export * from './postAddress'", false],
+    ["/* export { postPath } */", false],
+  ])('переэкспорт %s → нарушение: %s', (snippet, expected) => {
+    expect(reexportsRule(snippet, ADDRESS_OWNER)).toBe(expected)
+  })
+
+  it('правило читает код: переэкспорт в комментарии не считается', () => {
+    expect(
+      reexportsRule(
+        "// раньше было так: export * from './postAddress'\nconst a = 1",
+        ADDRESS_OWNER,
+      ),
+    ).toBe(false)
+  })
+})
+
+describe('потребитель берёт правило из владельца', () => {
+  it.each([
+    ["import { postPath } from '../lib/postAddress'", true],
+    ['import { postPath } from "../lib/postAddress"', true],
+    ['import { postPath } from "@/lib/postAddress"', true],
+    ["import postAddress from './postAddress'", true],
+    ["import './postAddress'", true],
+    ["const { postPath } = await import('./postAddress')", true],
+    // Импорта нет — а правило про другое.
+    ["import { postPath } from './postOther'", false],
+    ['const url = "/news/postAddress"', false],
+  ])('импорт %s → правило взято: %s', (snippet, expected) => {
+    expect(importsModule(snippet, 'postAddress')).toBe(expected)
+  })
+
+  // ⚠️ ЛОЖНЫЙ ЗЕЛЁНЫЙ, КОТОРЫЙ БЫЛ. Прежняя проверка читала СЫРОЙ исходник,
+  // и упоминание импорта в комментарии считалось импортом: файл без всякого
+  // импорта проходил сторож как добросовестный потребитель.
+  it('упоминание импорта в комментарии — не импорт', () => {
+    expect(
+      importsModule(
+        "// раньше здесь было: import { postPath } from '../lib/postAddress'\nconst a = 1",
+        'postAddress',
+      ),
+    ).toBe(false)
+  })
+
+  // ⚠️ И ЛОЖНЫЙ КРАСНЫЙ, КОТОРЫЙ БЫЛ. Прежняя проверка знала только одинарные
+  // кавычки, и честный импорт в двойных считался ОТСУТСТВИЕМ импорта.
+  it('импорт в двойных кавычках — тоже импорт', () => {
+    expect(importsModule('import { postPath } from "../lib/postAddress"', 'postAddress')).toBe(true)
   })
 })

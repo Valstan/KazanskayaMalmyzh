@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import { Posts } from '../collections/Posts'
 
-import { codeOf, ruleOffenders } from './testSupport'
+import { codeOf, reexportsRule, ruleOffenders } from './testSupport'
 import { RUBRIC_LABEL, RUBRIC_OPTIONS, RUBRIC_VALUES, RUBRICS, rubricLabel } from './rubrics'
 
 // Рубрики новостей — один источник.
@@ -117,6 +117,26 @@ describe('рубрики новостей — один источник', () => 
   // комментарии выглядело бы как его копия.
   it('подпись рубрики не ищется по карте вне lib/rubrics.ts', () => {
     const offenders = ruleOffenders(resolve(WEB_ROOT, 'src'), (code) => /RUBRIC_LABEL\s*\[/.test(code), {
+      allowed: [resolve(WEB_ROOT, 'src/lib/rubrics.ts')],
+    })
+    expect(offenders).toEqual([])
+  })
+
+  // ⚠️ ВТОРОЙ ПУТЬ ИМПОРТА (промт КАРМАНА #1385). Модуль обещает один путь
+  // импорта (см. его докстринг: «И ОДИН ПУТЬ ИМПОРТА (промт КАРМАНА #1145)»),
+  // а сторожа «не переэкспортировано» у него не было вовсе: переэкспорт рубрик
+  // прошёл бы молча, и у правила снова стало два пути — та самая болезнь,
+  // что закрывали для рубрик в #1145.
+  //
+  // Проверка — общая (`lib/testSupport.ts` → `reexportsRule`): она знает ВСЕ
+  // формы переэкспорта, включая звёздную (`export * from './rubrics'`), которую
+  // прежние копии правила не знали.
+  it('правило рубрик не переэкспортируется из другого модуля', () => {
+    const owner = {
+      names: ['RUBRICS', 'RUBRIC_VALUES', 'RUBRIC_LABEL', 'RUBRIC_OPTIONS', 'rubricLabel'],
+      module: 'rubrics',
+    }
+    const offenders = ruleOffenders(resolve(WEB_ROOT, 'src'), (code) => reexportsRule(code, owner), {
       allowed: [resolve(WEB_ROOT, 'src/lib/rubrics.ts')],
     })
     expect(offenders).toEqual([])
