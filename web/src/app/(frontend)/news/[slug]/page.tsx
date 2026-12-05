@@ -7,6 +7,7 @@ import { PostDate } from '../../_components/PostDate'
 import { RubricBadge } from '../../_components/RubricBadge'
 import { RichText } from '../../../../lib/RichText'
 import { findPostBySlug, mediaMapOf, postAddress, postDate, postGalleryPhotos } from '../../../../lib/posts'
+import { postSourceUrlOf } from '../../../../fields/postSource'
 import type { Media } from '../../../../payload-types'
 
 export const dynamic = 'force-dynamic'
@@ -60,7 +61,10 @@ export default async function PostPage({ params }: Args) {
   // `lib/posts.ts` → `postGalleryPhotos`; раньше оно перечисляло только шапку,
   // и снимок из текста выходил на странице дважды (промт КАРМАНА #1036).
   const gallery = postGalleryPhotos(post)
-  const sourceUrl = post.source?.sourceUrl ?? null
+  // Ссылка на оригинал — тем же владельцем, что и лента (`lib/posts.ts`):
+  // правило «где в посте ссылка на оригинал» одно, а не два (промт КАРМАНА
+  // #1239).
+  const originUrl = postSourceUrlOf(post)
 
   return (
     <main className="page page--inner page--news page--post">
@@ -103,10 +107,10 @@ export default async function PostPage({ params }: Args) {
             </div>
           ) : null}
           <p className="muted post__source">
-            {sourceUrl ? (
+            {originUrl ? (
               <>
                 Источник:{' '}
-                <a href={sourceUrl} rel="nofollow noopener noreferrer" target="_blank">
+                <a href={originUrl} rel="nofollow noopener noreferrer" target="_blank">
                   публикация во ВКонтакте
                 </a>
                 .{' '}

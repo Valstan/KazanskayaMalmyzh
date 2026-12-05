@@ -4,10 +4,13 @@ import { NextResponse } from 'next/server'
 import config from '@payload-config'
 import { errorOrText } from '../../../../lib/errors'
 import {
+  bodyText,
   buildPostData,
   discardMedia,
   findExistingPost,
   gatewayKeyFromHeaders,
+  INGEST_BODY_SOURCE_URL_KEY,
+  INGEST_BODY_VK_POST_ID_KEY,
   isPublished,
   normalizeDate,
   normalizeRubric,
@@ -80,9 +83,15 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   // Тело — объект. `null` разбирается в JSON без ошибки, но обращение к полю
   // тела упало бы TypeError'ом (500 вместо 400) — см. `lib/jsonBody.ts`.
+  //
+  // ⚠️ КЛЮЧИ ТЕЛА — ВНЕШНИЙ КОНТРАКТ (конвейер Сарафана), а не имена полей
+  // коллекции: имена полей живут в `fields/postSource.ts`, ключи тела — в
+  // `lib/ingest.ts`. Раньше и те, и другие были написаны руками в этом файле,
+  // и отличить их можно было только по тому, что попадало в тело запроса, а
+  // что — в запись базы (промт КАРМАНА #1239).
   const parsed = await readJsonBody<{
-    vkPostId?: string
-    sourceUrl?: string
+    [INGEST_BODY_VK_POST_ID_KEY]?: string
+    [INGEST_BODY_SOURCE_URL_KEY]?: string
     title?: string
     text?: string
     rubric?: string
@@ -95,14 +104,16 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (!parsed.ok) return NextResponse.json({ error: 'invalid JSON body' }, { status: 400 })
   const body = parsed.body
 
-  const vkPostId = typeof body.vkPostId === 'string' ? body.vkPostId.trim() : ''
-  const sourceUrl = typeof body.sourceUrl === 'string' ? body.sourceUrl.trim() : ''
-  const text = typeof body.text === 'string' ? body.text.trim() : ''
-  const title =
-    (typeof body.title === 'string' && body.title.trim()) || (text ? `${text.slice(0, 80)}${text.length > 80 ? '…' : ''}` : '')
+  // ЗНАЧЕНИЯ, а не имена полей: `postKey` — ключ идемпотентности, `originUrl` —
+  // ссылка на оригинал. Имя поля — `source.vkPostId` (владелец —
+  // `fields/postSource.ts`), ключ тела — `vkPostId` (внешний контракт).
+  const postKey = bodyText(body, INGEST_BODY_VK_POST_ID_KEY)
+  const originUrl = bodyText(body, INGEST_BODY_SOURCE_URL_KEY)
+  const text = bodyText(body, 'text')
+  const title = bodyText(body, 'title') || (text ? `${text.slice(0, 80)}${text.length > 80 ? '…' : ''}` : '')
 
-  if (!vkPostId) return NextResponse.json({ error: 'vkPostId is required' }, { status: 400 })
-  if (!sourceUrl) return NextResponse.json({ error: 'sourceUrl is required' }, { status: 400 })
+  if (!postKey) return NextResponse.json({ error: `${INGEST_BODY_VK_POST_ID_KEY} is required` }, { status: 400 })
+  if (!originUrl) return NextResponse.json({ error: `${INGEST_BODY_SOURCE_URL_KEY} is required` }, { status: 400 })
   if (!title) return NextResponse.json({ error: 'title or text is required' }, { status: 400 })
 
   const payload = await getPayload({ config })
@@ -123,7 +134,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (body.date && !date) warnings.push('date ignored: unparsable value')
   if (body.publishedAt && !publishedAt) warnings.push('publishedAt ignored: unparsable value')
 
-  const existingPost = await findExistingPost(payload, vkPostId)
+  const existingPost = await findExistingPost(payload, postKey)
 
   if (existingPost && isPublished(existingPost)) {
     return NextResponse.json({ created: false, updated: false, id: existingPost.id, warnings }, { status: 200 })
@@ -153,7 +164,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         file: {
           data,
           mimetype: mime,
-          name: `vk-${vkPostId.replace(/[^\w-]/g, '_')}-${index}.${extFromMime(mime)}`,
+          name: `vk-${postKey.replace(/[^\w-]/g, '_')}-${index}.${extFromMime(mime)}`,
           size: data.length,
         },
       })
@@ -179,8 +190,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     const data = buildPostData({
       title,
       text,
-      vkPostId,
-      sourceUrl,
+      postKey,
+      originUrl,
       publish,
       videos,
       mediaIds,

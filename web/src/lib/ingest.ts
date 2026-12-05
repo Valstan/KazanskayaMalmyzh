@@ -7,6 +7,12 @@ import { isUniqueViolation } from './dbErrors'
 import { calendarDateExists } from './datetime'
 import { errorAsIs } from './errors'
 import { PUBLISHED_AT_FIELD } from '../fields/publishedAt'
+import {
+  POST_SOURCE_GROUP_FIELD,
+  POST_SOURCE_URL_FIELD,
+  POST_SOURCE_VK_POST_ID_FIELD,
+  postSourceVkPostIdWhere,
+} from '../fields/postSource'
 import { RUBRIC_VALUES, type Rubric } from './rubrics'
 
 // Чистая логика приёмника ВК-конвейера, вынесенная из route.ts, чтобы её можно
@@ -14,6 +20,36 @@ import { RUBRIC_VALUES, type Rubric } from './rubrics'
 // проехали через зелёные lint и typecheck: `draft: false` не публикует —
 // состояние берётся из `_status`; флаг publish принимался у любого держателя
 // ключа доставки). Ни один не выражается типами — ловится только поведением.
+
+/**
+ * Ключи тела запроса приёмника — контракт с конвейером Сарафана.
+ *
+ * ⚠️ ЭТО НЕ ИМЕНА ПОЛЕЙ. Одноимённые ключи тела — ВНЕШНИЙ контракт (их ждёт
+ * конвейер, и мы их не трогаем), а имя поля коллекции — контракт наш (владелец
+ * — `fields/postSource.ts`). Смешивать два контракта в одном модуле нельзя:
+ * переименование поля коллекции не должно ломать приём, а переименование ключа
+ * тела — не должно менять коллекцию.
+ *
+ * Раньше ключи тела и имена полей были написаны руками в одном и том же файле,
+ * и отличить их можно было только по тому, что попадало в тело запроса, а что —
+ * в запись базы (промт КАРМАНА #1239).
+ */
+export const INGEST_BODY_VK_POST_ID_KEY = 'vkPostId'
+
+/** Ключ тела запроса «ссылка на оригинал» — внешний контракт приёмника. */
+export const INGEST_BODY_SOURCE_URL_KEY = 'sourceUrl'
+
+/**
+ * Строка из тела запроса — обрезанные края; не строка — пусто.
+ *
+ * Правило одно на строковые ключи тела: раньше оно было написано руками по
+ * одному разу на ключ (`typeof body.x === 'string' ? body.x.trim() : ''`) — в
+ * маршруте приёмника.
+ */
+export const bodyText = (body: Record<string, unknown>, key: string): string => {
+  const value = body[key]
+  return typeof value === 'string' ? value.trim() : ''
+}
 
 export type LexNode = { [k: string]: unknown; type: string; version: number }
 
@@ -400,10 +436,13 @@ export type PostFinder = {
   }) => Promise<{ docs: ExistingPost[] }>
 }
 
-export const findExistingPost = async (payload: PostFinder, vkPostId: string): Promise<ExistingPost | undefined> => {
+export const findExistingPost = async (payload: PostFinder, postKey: string): Promise<ExistingPost | undefined> => {
   const res = await payload.find({
     collection: 'posts',
-    where: { 'source.vkPostId': { equals: vkPostId } },
+    // Отбор по ключу идемпотентности — из владельца (`fields/postSource.ts`):
+    // путь `source.vkPostId` выводится из имени группы и имени поля, то есть
+    // разойтись с объявлением коллекции он не может (промт КАРМАНА #1239).
+    where: postSourceVkPostIdWhere(postKey),
     limit: 1,
   })
   return res.docs[0]
@@ -536,8 +575,19 @@ export const discardMedia = async (store: MediaStore, mediaIds: number[]): Promi
 export type PostDataInput = {
   title: string
   text: string
-  vkPostId: string
-  sourceUrl: string
+  /**
+   * Ключ идемпотентности — ЗНАЧЕНИЕ, а не имя поля.
+   *
+   * ⚠️ Имя поля — `source.vkPostId` (владелец — `fields/postSource.ts`), а ключ
+   * тела запроса — `vkPostId` (внешний контракт, `INGEST_BODY_VK_POST_ID_KEY`).
+   * Здесь — третья вещь: значение, которое приёмник кладёт в поле. Пока имя
+   * поля и имя переменной совпадали, литерал поля жил в коде вперемешку с
+   * переменной, и сторож «имя поля руками не пишется» не мог отличить одно от
+   * другого (промт КАРМАНА #1239).
+   */
+  postKey: string
+  /** Ссылка на оригинал — значение (не имя поля `sourceUrl`). */
+  originUrl: string
   publish: boolean
   videos: { url: string; title?: string }[]
   mediaIds: number[]
@@ -569,5 +619,13 @@ export const buildPostData = (input: PostDataInput) => ({
       : undefined,
   cover: input.mediaIds[0],
   gallery: input.mediaIds.length ? input.mediaIds : undefined,
-  source: { vkPostId: input.vkPostId, sourceUrl: input.sourceUrl },
+  // Группа «Источник (ВК)» — имя группы и имена её полей из владельца
+  // (`fields/postSource.ts`). Раньше тело записи писало `source: { vkPostId,
+  // sourceUrl }` руками, и разъезд с объявлением коллекции был МОЛЧАЛИВЫМ:
+  // неизвестную группу Payload тихо выбрасывает — ключ идемпотентности не
+  // записался бы, и повторная доставка конвейера создала бы ДУБЛЬ поста.
+  [POST_SOURCE_GROUP_FIELD]: {
+    [POST_SOURCE_VK_POST_ID_FIELD]: input.postKey,
+    [POST_SOURCE_URL_FIELD]: input.originUrl,
+  },
 })

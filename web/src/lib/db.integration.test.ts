@@ -7,6 +7,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { ESA_SUB_FIELD } from '../fields/esaSub'
 import {
+  POST_SOURCE_URL_FIELD,
+  POST_SOURCE_VK_POST_ID_FIELD,
+  postSourceVkPostIdWhere,
+} from '../fields/postSource'
+import {
   VISITOR_FACT_KEY_FIELD,
   VISITOR_FACT_SOURCE_FIELD,
   VISITOR_FACT_VALUE_FIELD,
@@ -286,13 +291,19 @@ describe.skipIf(!DB)('против настоящей БД', () => {
   // приходит классом `ValidationError` — тем же, что и отказ проверки поля, —
   // поэтому «уже есть» и «поле негодно» приходится различать по содержимому
   // `data.errors`. Здесь проверяем это на живой БД, а не по памяти.
+  //
+  // ⚠️ И путь, и имена полей берём из владельца (`fields/postSource.ts`):
+  // контракт здесь — ПУТЬ `source.vkPostId`, а путь надо проверить на живом
+  // Payload, а не только в типах (пункт в `docs/PENDING_FOLLOWUPS.md`, раунд
+  // #1232). Отбор по неизвестному пути Payload отвергает проверкой пути
+  // запроса — то есть такой путь проверить можно только на живой схеме.
   describe('приёмник: ключ идемпотентности', () => {
     const VK = 'test-vk-480-1'
 
     const clearPost = async (): Promise<void> => {
       await payload.delete({
         collection: 'posts',
-        where: { 'source.vkPostId': { equals: VK } },
+        where: postSourceVkPostIdWhere(VK),
         overrideAccess: true,
       })
     }
@@ -309,7 +320,13 @@ describe.skipIf(!DB)('против настоящей БД', () => {
     it('отказ по уникальному индексу узнаётся, а отказ проверки поля — нет', async () => {
       await payload.create({
         collection: 'posts',
-        data: { title: 'Проба #480', source: { vkPostId: VK, sourceUrl: 'https://example.invalid/1' } },
+        data: {
+          title: 'Проба #480',
+          source: {
+            [POST_SOURCE_VK_POST_ID_FIELD]: VK,
+            [POST_SOURCE_URL_FIELD]: 'https://example.invalid/1',
+          },
+        },
         overrideAccess: true,
       })
 
@@ -317,7 +334,13 @@ describe.skipIf(!DB)('против настоящей БД', () => {
       try {
         await payload.create({
           collection: 'posts',
-          data: { title: 'Проба #480 дубль', source: { vkPostId: VK, sourceUrl: 'https://example.invalid/2' } },
+          data: {
+            title: 'Проба #480 дубль',
+            source: {
+              [POST_SOURCE_VK_POST_ID_FIELD]: VK,
+              [POST_SOURCE_URL_FIELD]: 'https://example.invalid/2',
+            },
+          },
           overrideAccess: true,
         })
       } catch (error) {
@@ -338,8 +361,8 @@ describe.skipIf(!DB)('против настоящей БД', () => {
       const data = buildPostData({
         title: 'Гонка #480',
         text: 'Текст поста',
-        vkPostId: VK,
-        sourceUrl: 'https://example.invalid/1',
+        postKey: VK,
+        originUrl: 'https://example.invalid/1',
         publish: false,
         videos: [],
         mediaIds: [],
@@ -350,6 +373,50 @@ describe.skipIf(!DB)('против настоящей БД', () => {
       expect(outcome.kind).toBe('updated')
       const found = await findExistingPost(payload, VK)
       expect(found?.id).toBe(outcome.id)
+    }, 30_000)
+
+    // ⚠️ Проверка ПУТИ на живой схеме (промт КАРМАНА #1239). Пункт в
+    // `docs/PENDING_FOLLOWUPS.md` (раунд #1232) называл три причины, по
+    // которым этот контракт не закрыли тогда; первая из них — «путь надо
+    // проверить на живом Payload, а не только в типах». В типах путь
+    // `source.vkPostId` — просто строка, а на живой схеме отбор по
+    // НЕИЗВЕСТНОМУ пути Payload отвергает проверкой пути запроса. То есть
+    // этот тест — единственное место, где путь из владельца проверяется по
+    //-настоящему.
+    it('путь владельца — живой путь Payload: пост находится по ключу идемпотентности', async () => {
+      const KEY = 'test-vk-path-1239'
+      await payload.delete({
+        collection: 'posts',
+        where: postSourceVkPostIdWhere(KEY),
+        overrideAccess: true,
+      })
+
+      const created = await payload.create({
+        collection: 'posts',
+        data: {
+          title: 'Проба пути',
+          source: {
+            [POST_SOURCE_VK_POST_ID_FIELD]: KEY,
+            [POST_SOURCE_URL_FIELD]: 'https://example.invalid/path',
+          },
+        },
+        overrideAccess: true,
+      })
+
+      const found = await payload.find({
+        collection: 'posts',
+        where: postSourceVkPostIdWhere(KEY),
+        limit: 1,
+        overrideAccess: true,
+      })
+      expect(found.docs.map((d) => d.id)).toEqual([created.id])
+      expect(found.docs[0]?.source?.sourceUrl).toBe('https://example.invalid/path')
+
+      await payload.delete({
+        collection: 'posts',
+        where: postSourceVkPostIdWhere(KEY),
+        overrideAccess: true,
+      })
     }, 30_000)
 
     it('откат медиа убирает и запись, и файл', async () => {
