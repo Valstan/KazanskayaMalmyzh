@@ -2,6 +2,7 @@ import type { Media, Post } from '../payload-types'
 
 import { findPublished } from './published'
 import { inlineMediaIds } from './RichText'
+import { postAddress, postIdFromAddress } from './postAddress'
 import { PUBLISHED_AT_FIELD } from '../fields/publishedAt'
 import { POST_SOURCE_URL_FIELD, postSourceUrlOf } from '../fields/postSource'
 
@@ -32,7 +33,15 @@ export const POSTS_PER_PAGE = 20
 
 export type PostCard = {
   id: number
-  slug: string
+  /**
+   * Адрес материала — не обязательно слаг.
+   *
+   * ⚠️ ИМЯ — «АДРЕС», А НЕ «СЛАГ» (промт КАРМАНА #1279). Правило адреса одно
+   * (`lib/postAddress.ts` → `postAddress`): слаг, а если его нет — id. То есть
+   * у материста без слага здесь лежит id, и называть это «слагом» было бы
+   * враньём: имя перестало бы значить то, что значит.
+   */
+  address: string
   title: string
   date: string | null
   rubric: string | null
@@ -62,29 +71,18 @@ const excerpt = (post: Post): string => {
   return text.length > 180 ? `${text.slice(0, 180).trimEnd()}…` : text
 }
 
-/**
- * Адрес материала: слаг, а если его нет — id.
- *
- * ⚠️ ЗАЧЕМ (промт КАРМАНА #887, замер 02.12): пустой слаг — это не адрес, а
- * его отсутствие. Раньше было `post.slug ?? String(post.id)`, то есть id
- * подставлялся только когда слага НЕ БЫЛО (null/undefined), а пустая строка
- * проходила как есть. Итог: ссылка из ленты вела на `/news/` (на ленту), а
- * материал оставался недостижимым. Теперь адрес у материста всегда есть.
- */
-export const postAddress = (post: { id: number | string; slug?: string | null }): string =>
-  post.slug && post.slug.length > 0 ? post.slug : String(post.id)
-
-/**
- * id из адреса — только если адрес это целое положительное число.
- *
- * Запасной путь для записей, созданных ДО правки поля слага: они остались с
- * пустым слагом в базе, и адресуются по id (см. `findPostBySlug`).
- */
-export const postIdFromAddress = (address: string): number | null => {
-  if (!/^\d+$/.test(address)) return null
-  const id = Number(address)
-  return Number.isSafeInteger(id) && id > 0 ? id : null
-}
+// Адрес материала и id из адреса — в общем месте (`lib/postAddress.ts`).
+//
+// ⚠️ ПОЧЕМУ УШЛИ ОТСЮДА (промт КАРМАНА #1279, замер 05.12). Правило «как
+// адресоваться материалу» было написано **дважды** — здесь и в
+// `hooks/revalidate.ts` (сброс кэша знал только про слаг), — и копии разошлись.
+// Теперь владелец один (`lib/postAddress.ts`), и он **лист**: без импортов, иначе
+// возник бы круг (коллекция → хук → конфиг Payload → коллекция).
+//
+// ⚠️ БЕЗ ВТОРОГО ПУТИ ИМПОРТА: правило **не переэкспортируется** отсюда (сторож
+// `lib/postAddress.test.ts` это проверяет) — иначе у одного правила было бы два
+// места, и правка одного оставляла второе старым. То же, что закрывали для
+// рубрик в #1145.
 
 /**
  * Фотографии материала для сетки на странице — БЕЗ обложки и БЕЗ снимков,
@@ -155,7 +153,7 @@ export const postDate = (post: {
 
 export const toCard = (post: Post): PostCard => ({
   id: post.id,
-  slug: postAddress(post),
+  address: postAddress(post),
   title: post.title,
   date: postDate(post),
   rubric: post.rubric ?? null,

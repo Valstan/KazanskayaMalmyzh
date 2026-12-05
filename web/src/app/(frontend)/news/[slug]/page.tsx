@@ -6,7 +6,8 @@ import { Hero } from '../../_components/Hero'
 import { PostDate } from '../../_components/PostDate'
 import { RubricBadge } from '../../_components/RubricBadge'
 import { RichText } from '../../../../lib/RichText'
-import { findPostBySlug, mediaMapOf, postAddress, postDate, postGalleryPhotos } from '../../../../lib/posts'
+import { findPostBySlug, mediaMapOf, postDate, postGalleryPhotos } from '../../../../lib/posts'
+import { postPath } from '../../../../lib/postAddress'
 import { postSourceUrlOf } from '../../../../fields/postSource'
 import type { Media } from '../../../../payload-types'
 
@@ -44,8 +45,9 @@ export async function generateMetadata({ params }: Args): Promise<Metadata> {
     // Слаг берётся из найденной записи, а не из адреса: адрес приходит
     // процентно-закодированным, и canonical из него указывал бы на другую строку,
     // чем тот же материал, открытый по ссылке из ленты. Адрес — тот же, что и
-    // в ленте (`postAddress`): у материста без слага это id.
-    alternates: { canonical: `/news/${postAddress(post)}` },
+    // в ленте, и по одному правилу (`lib/postAddress.ts` → `postPath`): у
+    // материста без слага это id.
+    alternates: { canonical: postPath(post) },
   }
 }
 

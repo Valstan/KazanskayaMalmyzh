@@ -11,10 +11,8 @@ import { describe, expect, it } from 'vitest'
 
 import {
   POSTS_PER_PAGE,
-  postAddress,
   postDate,
   postGalleryPhotos,
-  postIdFromAddress,
   toCard,
 } from './posts'
 import { RichText } from './RichText'
@@ -94,7 +92,7 @@ describe('лид новости', () => {
 
 describe('мелочи ленты', () => {
   it('без слага — в адрес идёт id', () => {
-    expect(toCard(post({ slug: undefined })).slug).toBe('1')
+    expect(toCard(post({ slug: undefined })).address).toBe('1')
   })
 
   it('рубрики известны и не пусты', () => {
@@ -108,33 +106,21 @@ describe('мелочи ленты', () => {
   })
 })
 
-// ⚠️ ЗАЧЕМ ЭТОТ НАБОР (промт КАРМАНА #887, замер 02.12): пустой слаг — это не
-// адрес, а его отсутствие. Раньше `post.slug ?? String(post.id)` подставлял id
-// только когда слага НЕ БЫЛО (null/undefined), а пустая строка проходила как
-// есть: ссылка из ленты вела на `/news/` (на ленту), а материал оставался
-// недостижимым. Теперь адрес у материста всегда есть.
-describe('адрес материала', () => {
-  it('слаг — как есть', () => {
-    expect(postAddress(post())).toBe('zagolovok')
-  })
-
-  it('пустой слаг — id, а не пустой адрес', () => {
-    expect(postAddress(post({ slug: '' }))).toBe('1')
-    expect(postAddress(post({ slug: null }))).toBe('1')
-    expect(postAddress(post({ slug: undefined }))).toBe('1')
-  })
-
+// ⚠️ АДРЕС МАТЕРИАЛА — В ОБЩЕМ МЕСТЕ (`lib/postAddress.ts`, промт КАРМАНА #1279).
+//
+// Правило адреса («слаг, а если его нет — id») было написано в двух местах —
+// здесь и в сбросе кэша (`hooks/revalidate.ts`), — и копии разошлись. Теперь
+// владелец один, а его правила проверяет `lib/postAddress.test.ts` (там же
+// сторож «путь к материалу не собирается руками»).
+//
+// Здесь — только проверка того, что КАРТОЧКА ленты несёт тот же адрес, что и
+// страница материала: раньше пустой слаг был «не адресом, а его отсутствием»
+// (замер 02.12, промт КАРМАНА #887) — ссылка из ленты вела на `/news/`
+// (на ленту), а материал оставался недостижимым.
+describe('адрес материала в карточке ленты', () => {
   it('в ленте — тот же адрес, что и на странице материала', () => {
-    expect(toCard(post({ slug: '' })).slug).toBe('1')
-    expect(toCard(post({ slug: 'zagolovok' })).slug).toBe('zagolovok')
-  })
-
-  it('числовой адрес — id, не-числовой — нет', () => {
-    expect(postIdFromAddress('5')).toBe(5)
-    expect(postIdFromAddress('abc')).toBeNull()
-    expect(postIdFromAddress('')).toBeNull()
-    expect(postIdFromAddress('-1')).toBeNull()
-    expect(postIdFromAddress('1.5')).toBeNull()
+    expect(toCard(post({ slug: '' })).address).toBe('1')
+    expect(toCard(post({ slug: 'zagolovok' })).address).toBe('zagolovok')
   })
 })
 

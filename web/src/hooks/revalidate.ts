@@ -7,6 +7,7 @@ import type {
 
 import type { Event, Gallery, Page, Post } from '../payload-types'
 
+import { postPath } from '../lib/postAddress'
 import { safeRevalidatePath } from '../lib/safeRevalidate'
 
 // ── Ревалидация кэша страниц — ОДИН модуль ──────────────────────────────────
@@ -38,16 +39,21 @@ export type RevalidateTarget = {
   /** Пути, которые сбрасываются при любой правке записи. */
   paths: string[]
   /**
-   * Дополнительный путь из САМОЙ записи (например, `/news/<слаг>`).
+   * Дополнительный путь из САМОЙ записи (например, `/news/<адрес>`).
    * Попадает и в журнал, и в сброс кэша.
+   *
+   * ⚠️ Адрес записи — по общему правилу (`lib/postAddress.ts` → `postPath`),
+   * а не «слаг руками»: материал без слага адресуется по id, и такой адрес
+   * **открывается** (`findPostBySlug` его находит) — то есть его страницу надо
+   * сбрасывать (промт КАРМАНА #1279).
    */
-  docPath?: (doc: { slug?: string | null }) => string | null
+  docPath?: (doc: { id?: number | string | null; slug?: string | null }) => string | null
   /**
    * Путь из ПРЕЖДУЩЕЙ записи — когда адрес поменялся (материал получил новый
-   * слаг). Сбрасывается, но в журнал НЕ пишется: прежний адрес не «место»,
-   * а протухшая страница.
+   * слаг, или наоборот). Сбрасывается, но в журнал НЕ пишется: прежний адрес
+   * не «место», а протухшая страница.
    */
-  previousDocPath?: (doc: { slug?: string | null }) => string | null
+  previousDocPath?: (doc: { id?: number | string | null; slug?: string | null }) => string | null
 }
 
 /** План сброса: что пишем в журнал, что сбрасываем молча. */
@@ -64,8 +70,8 @@ export type RevalidatePlan = {
  */
 export const revalidatePlan = (
   target: RevalidateTarget,
-  doc?: { slug?: string | null } | null,
-  previousDoc?: { slug?: string | null } | null,
+  doc?: { id?: number | string | null; slug?: string | null } | null,
+  previousDoc?: { id?: number | string | null; slug?: string | null } | null,
 ): RevalidatePlan => {
   const logged = [...target.paths]
   const quiet: string[] = []
@@ -120,14 +126,22 @@ export const collectionRevalidate = <T extends TypeWithID & { slug?: string | nu
 const EVENTS: RevalidateTarget = { label: 'events', paths: ['/', '/program'] }
 
 /**
- * Новости показываются в ленте /news и на своей странице; главная берёт
+ * Новости показываются в ленте `/news` и на своей странице; главная берёт
  * последние — ревалидируем все три.
+ *
+ * ⚠️ Адрес страницы материала — по ОБЩЕМУ правилу (`lib/postAddress.ts` →
+ * `postPath`), а не «слаг руками» (промт КАРМАНА #1279, замер 05.12). Раньше
+ * здесь стояло `doc.slug ? `/news/${doc.slug}` : null`, то есть про материал без
+ * слага сброс кэша **не знал**: адрес такого материала — id (`/news/<id>`), и
+ * он **открывается** (`findPostBySlug` этот путь умеет). Разъезд был
+ * **молчаливым**: страница просто не пересобиралась, ни ошибки, ни записи в
+ * журнал.
  */
 const POSTS: RevalidateTarget = {
   label: 'posts',
   paths: ['/', '/news'],
-  docPath: (doc) => (doc.slug ? `/news/${doc.slug}` : null),
-  previousDocPath: (doc) => (doc.slug ? `/news/${doc.slug}` : null),
+  docPath: (doc) => postPath(doc),
+  previousDocPath: (doc) => postPath(doc),
 }
 
 const GALLERY: RevalidateTarget = { label: 'gallery', paths: ['/gallery'] }
