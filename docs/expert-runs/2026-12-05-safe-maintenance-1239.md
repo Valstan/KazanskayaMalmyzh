@@ -121,9 +121,11 @@
 
 ## 7. Приёмка
 
-- PR: код + разбор + линза + handoff + PENDING + письмо brain; в теле — «Промт КАРМАНА #1239» и границы (файлы/задача).
-- Ветка: `refactor/post-source-contract-1239` от свежего `origin/main`.
-- Гейт CI (`build`) — зелёный; `gh pr merge --squash` **без** `--delete-branch` (грабля M237); ветка сносится сам после мержа.
+- **PR #228** (код + разбор + линза + handoff + PENDING + письмо brain; в теле — «Промт КАРМАНА #1239» и границы (файлы/задача)) — смержен сквошем — merge-коммит **`5be27a3`** (05.12, 00:24:41Z).
+- Ветка: `refactor/post-source-contract-1239` от свежего `origin/main`; снесена **самой** (локально и на origin) **без** `--delete-branch` (грабля M237).
+- Гейт CI **`47453860891`** **зелёный** (build, 1m31s): gitleaks «no leaks found», lint «✖ 25 problems (0 errors, 25 warnings)» (те же, в файлах миграций), lint:css чисто, typecheck 0, тесты **45 файлов / 652 теста зелёные** (включая **17 интеграционных против живой БД** — сервис Postgres 17 в CI), сборка «✓ Compiled successfully in 19.0s», статические страницы 30/30.
+- Выкат (авто по merge в `main`) — прогон **`47454158383`** **зелёный** (2m02s): migration guard «Новых Payload-миграций в коммите нет — деплой продолжается»; смоук ✓ (content marker OK по `/` и `/program`, заглушек нет); G231 ✓; зеркало секретов ✓. **Схема БД не менялась** — Payload-миграции пропущены.
+- В логе Postgres в гейте — «duplicate key value violates unique constraint `posts_source_source_vk_post_id_idx`»: это **ожидаемый** отказ по уникальному индексу из теста гонки приёмника, а не сбой гейта.
 
 ## 8. Что ушло в опыт проекта
 
