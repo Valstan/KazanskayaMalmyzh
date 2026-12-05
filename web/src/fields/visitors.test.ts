@@ -1,10 +1,18 @@
 import { join, resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
 
 import { describe, expect, it } from 'vitest'
 
 import { payloadServerField } from '../access/payloadServerField'
 import { Visitors } from '../collections/Visitors'
-import { codeOf, mentionsCollection, relPath, sourceFiles, writesFieldName } from '../lib/testSupport'
+import {
+  codeOf,
+  fieldDeclarationOffenders,
+  mentionsCollection,
+  relPath,
+  sourceFiles,
+  writesFieldName,
+} from '../lib/testSupport'
 
 import { ESA_SUB_FIELD } from './esaSub'
 import {
@@ -138,22 +146,14 @@ describe('серверные поля записи посетителя', () => 
   })
 
   it('СТОРОЖ: в коллекции серверное поле не объявляется руками', () => {
-    const text = codeOf(join(SRC_ROOT, 'collections', 'Visitors.ts'))
-    const offenders: string[] = []
-    for (const name of [
-      VISITOR_SUBSCRIBED_FIELD,
-      VISITOR_UNSUBSCRIBED_AT_FIELD,
-      VISITOR_LAST_SEEN_FIELD,
-    ]) {
-      if (text.includes(`name: '${name}'`)) offenders.push(`${name}: поле объявлено руками`)
-    }
-    for (const helper of [
-      'visitorSubscribedField(',
-      'visitorUnsubscribedAtField(',
-      'visitorLastSeenField(',
-    ]) {
-      if (!text.includes(helper)) offenders.push(`${helper}: общий хелпер не взят`)
-    }
+    // ⚠️ ПРАВИЛО — ИЗ ОБЩЕГО МЕСТА (промт КАРМАНА #1357). Копия правила
+    // (`text.includes("name: 'поле'")`) знала ТОЛЬКО одну форму объявления —
+    // одинарные кавычки: объявление в двойных или обратных проходило молча.
+    const offenders = fieldDeclarationOffenders(
+      readFileSync(join(SRC_ROOT, 'collections', 'Visitors.ts'), 'utf8'),
+      [VISITOR_SUBSCRIBED_FIELD, VISITOR_UNSUBSCRIBED_AT_FIELD, VISITOR_LAST_SEEN_FIELD],
+      [visitorSubscribedField, visitorUnsubscribedAtField, visitorLastSeenField],
+    )
     expect(offenders).toEqual([])
   })
 })

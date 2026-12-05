@@ -1,11 +1,19 @@
 import { join, resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
 
 import { describe, expect, it } from 'vitest'
 
 import { VisitorFacts } from '../collections/VisitorFacts'
 import { payloadServerField } from '../access/payloadServerField'
 import { FACT_SOURCE_SELF } from '../lib/facts'
-import { codeOf, mentionsCollection, relPath, sourceFiles, writesFieldName } from '../lib/testSupport'
+import {
+  codeOf,
+  fieldDeclarationOffenders,
+  mentionsCollection,
+  relPath,
+  sourceFiles,
+  writesFieldName,
+} from '../lib/testSupport'
 
 import { ESA_SUB_FIELD } from './esaSub'
 import {
@@ -205,19 +213,21 @@ describe('поля факта о жителе', () => {
   })
 
   it('СТОРОЖ: в коллекции поле факта не объявляется руками', () => {
-    const text = codeOf(join(SRC_ROOT, 'collections', 'VisitorFacts.ts'))
-    const offenders: string[] = []
-    for (const name of FACT_FIELD_NAMES) {
-      if (text.includes(`name: '${name}'`)) offenders.push(`${name}: поле объявлено руками`)
-    }
-    for (const helper of [
-      'visitorFactKeyField(',
-      'visitorFactValueField(',
-      'visitorFactSourceField(',
-      'visitorFactVerifiedAtField(',
-    ]) {
-      if (!text.includes(helper)) offenders.push(`${helper}: общий хелпер не взят`)
-    }
+    // ⚠️ ПРАВИЛО — ИЗ ОБЩЕГО МЕСТА (промт КАРМАНА #1357). Проверка была
+    // написана здесь своей копией — `text.includes("name: 'поле'")`, — то есть
+    // знала ТОЛЬКО одну форму объявления (одинарные кавычки): объявление в
+    // двойных или обратных кавычках проходило сторож молча. Копий было шесть
+    // (по одной на каждое поле), и каждая знала свою одну форму.
+    const offenders = fieldDeclarationOffenders(
+      readFileSync(join(SRC_ROOT, 'collections', 'VisitorFacts.ts'), 'utf8'),
+      FACT_FIELD_NAMES,
+      [
+        visitorFactKeyField,
+        visitorFactValueField,
+        visitorFactSourceField,
+        visitorFactVerifiedAtField,
+      ],
+    )
     expect(offenders).toEqual([])
   })
 })

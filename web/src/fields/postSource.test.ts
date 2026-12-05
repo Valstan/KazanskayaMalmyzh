@@ -1,9 +1,18 @@
 import { join, resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
 
 import { describe, expect, it } from 'vitest'
 
 import { Posts } from '../collections/Posts'
-import { codeOf, mentionsCollection, relPath, sourceFiles, writesFieldName, writesValue } from '../lib/testSupport'
+import {
+  codeOf,
+  fieldDeclarationOffenders,
+  mentionsCollection,
+  relPath,
+  sourceFiles,
+  writesFieldName,
+  writesValue,
+} from '../lib/testSupport'
 import {
   INGEST_BODY_SOURCE_URL_KEY,
   INGEST_BODY_VK_POST_ID_KEY,
@@ -147,12 +156,14 @@ describe('группа «Источник (ВК)» поста', () => {
   })
 
   it('СТОРОЖ: в коллекции группа и её поля не объявляются руками', () => {
-    const text = codeOf(join(SRC_ROOT, 'collections', 'Posts.ts'))
-    const offenders: string[] = []
-    for (const name of [POST_SOURCE_GROUP_FIELD, POST_SOURCE_VK_POST_ID_FIELD, POST_SOURCE_URL_FIELD]) {
-      if (text.includes(`name: '${name}'`)) offenders.push(`${name}: поле объявлено руками`)
-    }
-    if (!text.includes('postSourceGroupField(')) offenders.push('postSourceGroupField(: общий хелпер не взят')
+    // ⚠️ ПРАВИЛО — ИЗ ОБЩЕГО МЕСТА (промт КАРМАНА #1357). Копия правила
+    // (`text.includes("name: 'поле'")`) знала ТОЛЬКО одну форму объявления —
+    // одинарные кавычки: объявление в двойных или обратных проходило молча.
+    const offenders = fieldDeclarationOffenders(
+      readFileSync(join(SRC_ROOT, 'collections', 'Posts.ts'), 'utf8'),
+      [POST_SOURCE_GROUP_FIELD, POST_SOURCE_VK_POST_ID_FIELD, POST_SOURCE_URL_FIELD],
+      [postSourceGroupField],
+    )
     expect(offenders).toEqual([])
   })
 })
