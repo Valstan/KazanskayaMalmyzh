@@ -1,11 +1,10 @@
-import { readFileSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
 import { payloadServerField } from '../access/payloadServerField'
 import { Visitors } from '../collections/Visitors'
-import { sourceFiles, withoutComments, writesFieldName } from '../lib/testSupport'
+import { codeOf, relPath, sourceFiles, writesFieldName } from '../lib/testSupport'
 
 import { ESA_SUB_FIELD } from './esaSub'
 import {
@@ -37,11 +36,9 @@ import {
 
 const SRC_ROOT = join(process.cwd(), 'src')
 
-/** Файл читается как текст — без комментариев. */
-const codeOf = (file: string): string => withoutComments(readFileSync(file, 'utf8'))
-
-/** Относительный путь файла — как в отчёте сторожа. */
-const rel = (file: string): string => relative(SRC_ROOT, file).split('\\').join('/')
+// ⚠️ ПРАВИЛО ЧТЕНИЯ — ИЗ ОБЩЕГО МЕСТА (промт КАРМАНА #1292). Раньше здесь были
+// свои копии `codeOf` и `rel` — копии одного и того же правила, что и в
+// `lib/testSupport.ts` (см. там про дыру с `//` внутри строкового литерала).
 
 describe('серверные поля записи посетителя', () => {
   it('прежнее: подписан на новости — имя, тип, подпись, значение по умолчанию, доступ', () => {
@@ -141,7 +138,7 @@ describe('серверные поля записи посетителя', () => 
   })
 
   it('СТОРОЖ: в коллекции серверное поле не объявляется руками', () => {
-    const text = readFileSync(join(SRC_ROOT, 'collections', 'Visitors.ts'), 'utf8')
+    const text = codeOf(join(SRC_ROOT, 'collections', 'Visitors.ts'))
     const offenders: string[] = []
     for (const name of [
       VISITOR_SUBSCRIBED_FIELD,
@@ -194,7 +191,7 @@ describe('сторож: имя серверного поля записи пос
       .filter((file) => !allowed.has(file))
       .filter((file) => !file.includes(`${join('src', 'migrations')}`))
       .filter((file) => writesFieldName(codeOf(file), VISITOR_LAST_SEEN_FIELD))
-      .map(rel)
+      .map((file) => relPath(file, SRC_ROOT))
     expect(offenders).toEqual([])
   })
 
@@ -212,7 +209,7 @@ describe('сторож: имя серверного поля записи пос
           writesFieldName(codeOf(file), name),
         ),
       )
-      .map(rel)
+      .map((file) => relPath(file, SRC_ROOT))
     expect(offenders).toEqual([])
   })
 })

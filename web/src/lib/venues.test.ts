@@ -1,11 +1,10 @@
-import { readFileSync } from 'node:fs'
-import { dirname, relative, resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
 import { compareVenueItems, groupByVenue, venueIconFor, venueLabelOf, venueNameOf, type VenueItem } from './venues'
-import { sourceFiles, withoutComments } from './testSupport'
+import { ruleOffenders, withoutComments } from './testSupport'
 
 const t = (h: number, m = 0) => Date.UTC(2026, 6, 25, h - 3, m) // Europe/Moscow
 
@@ -273,11 +272,9 @@ const SRC_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 describe('площадка события — одно правило', () => {
   it('сырые поля площадки и места читаются только в lib/venues.ts', () => {
-    const allowed = resolve(SRC_ROOT, 'lib/venues.ts')
-    const offenders = sourceFiles(SRC_ROOT)
-      .filter((file) => file !== allowed)
-      .filter((file) => readsRawVenue(readFileSync(file, 'utf8')))
-      .map((file) => relative(SRC_ROOT, file))
+    const offenders = ruleOffenders(SRC_ROOT, (code) => readsRawVenue(code), {
+      allowed: [resolve(SRC_ROOT, 'lib/venues.ts')],
+    })
     expect(offenders).toEqual([])
   })
 })

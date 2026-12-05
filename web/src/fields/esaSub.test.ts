@@ -1,12 +1,11 @@
-import { readFileSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
 import { Visitors } from '../collections/Visitors'
 import { VisitorFacts } from '../collections/VisitorFacts'
 
-import { sourceFiles, withoutComments } from '../lib/testSupport'
+import { codeOf, ruleOffenders, writesFieldName } from '../lib/testSupport'
 
 import { ESA_SUB_FIELD, esaSubField } from './esaSub'
 
@@ -97,7 +96,7 @@ describe('поле идентификатора ЕСА', () => {
   it('СТОРОЖ: в коллекциях поле не объявляется руками', () => {
     const offenders: string[] = []
     for (const name of ['Visitors.ts', 'VisitorFacts.ts']) {
-      const text = readFileSync(join(SRC_ROOT, 'collections', name), 'utf8')
+      const text = codeOf(join(SRC_ROOT, 'collections', name))
       if (text.includes(`name: '${ESA_SUB_FIELD}'`)) {
         offenders.push(`${name}: поле объявлено руками`)
       }
@@ -132,21 +131,12 @@ describe('поле идентификатора ЕСА', () => {
 // имя поля (строкой, ключом объекта или сокращённой записью). Комментарии не в
 // счёт — сторож смотрит код, а не текст (промт КАРМАНА #1188).
 
-/**
- * Встречается ли в коде имя поля идентификатора ЕСА — как имя ПОЛЯ.
- *
- * Ловим три написания (копия правила может быть написана по-разному):
- *   • строкой — `'esaSub'` / `"esaSub"` (ключ объекта или элемент массива);
- *   • идентификатором с двоеточием — `esaSub: …` (ключ объекта);
- *   • сокращённой записью — `{ esaSub }` / `{ esaSub, … }`.
- */
-const usesEsaSubFieldName = (text: string): boolean => {
-  const code = withoutComments(text)
-  if (/['"]esaSub['"]/.test(code)) return true
-  if (/(^|[{,\s])esaSub\s*:/.test(code)) return true
-  if (/[{,]\s*esaSub\s*[,}]/.test(code)) return true
-  return false
-}
+// ⚠️ ПРАВИЛО ЧТЕНИЯ — ИЗ ОБЩЕГО МЕСТА (промт КАРМАНА #1292). Здесь была своя
+// копия правила «имя поля написано руками» (`usesEsaSubFieldName`) — а это
+// ровно то же, что `lib/testSupport.ts` → `writesFieldName`. Две реализации
+// одного правила разъезжаются: общая ловит имя полем и в значении строки, и
+// ключом объекта, и сокращённой записью; своя копия знала только три свои
+// написания — и читала исходник вместе с комментариями.
 
 describe('сторож: имя поля идентификатора ЕСА — один источник', () => {
   it('вне fields/esaSub.ts имя поля руками не пишется', () => {
@@ -155,15 +145,26 @@ describe('сторож: имя поля идентификатора ЕСА — 
     //   • `payload-types.ts` — генерируются из коллекции, руками не правятся;
     //   • миграции — это схема БД (там колонка зовётся `esa_sub`), её не
     //     переписывают: прод-миграции — по слову владельца (#017).
-    const allowed = new Set([
-      resolve(SRC_ROOT, 'fields/esaSub.ts'),
-      resolve(SRC_ROOT, 'payload-types.ts'),
-    ])
-    const offenders = sourceFiles(SRC_ROOT)
-      .filter((file) => !allowed.has(file))
-      .filter((file) => !file.includes(`${join('src', 'migrations')}`))
-      .filter((file) => usesEsaSubFieldName(readFileSync(file, 'utf8')))
-      .map((file) => relative(SRC_ROOT, file).split('\\').join('/'))
+    const offenders = ruleOffenders(SRC_ROOT, (code) => writesFieldName(code, ESA_SUB_FIELD), {
+      allowed: [
+        resolve(SRC_ROOT, 'fields/esaSub.ts'),
+        resolve(SRC_ROOT, 'payload-types.ts'),
+      ],
+      skip: (file) => file.includes(`${join('src', 'migrations')}`),
+    })
     expect(offenders).toEqual([])
+  })
+
+  // Таблица примеров (линза §3, стык 28): правило проверки само проверяется.
+  it.each([
+    ["{ esaSub: 'x' }", true],
+    ["{ url: 'https://x', esaSub: 'y' }", true],
+    ['{ esaSub }', true],
+    ["'esaSub'", true],
+    ['name: "esaSub"', true],
+    ['esaSub?: string | null', false],
+    ['{ esaSubField: 1 }', false],
+  ])('написание %s → нарушение: %s', (snippet, expected) => {
+    expect(writesFieldName(snippet, ESA_SUB_FIELD)).toBe(expected)
   })
 })

@@ -1,6 +1,7 @@
-import { readFileSync, readdirSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+
+import { ruleOffenders, writesValue } from './testSupport'
 
 import {
   SUBSCRIBER_STATUS_CONFIRMED,
@@ -14,8 +15,8 @@ import {
 // в четырёх местах: в селекте админки (`collections/Subscribers.ts`), в
 // `defaultValue` того же поля, в маршруте подписки и в маршруте подтверждения.
 // Это ровно та болезнь, что уже чинили в проекте дважды — рубрики новостей
-// (разбор #905) и типы объектов карты (разбор #887): правило, написанное
-// в нескольких копиях, разъезжается при первой же правке.
+// (разбор #905) и типы объектов карты (разбор #887): правило, написанное в
+// нескольких копиях, разъезжается при первой же правке.
 //
 // ⚠️ ЧЕМ ЭТО ОПЛАЧЕНО. Значение статуса — это контракт между полем-селектом в
 // админке и кодом, который его пишет. Payload проверяет значение поля по
@@ -26,19 +27,15 @@ import {
 //     годным адресом говорит, что адрес негодный;
 //   • маршрут подтверждения отвечает 500 — ссылка из письма не работает.
 //
-// Расхождение при этом МОЛЧАЛИВОЕ: до правки админки всё выглядит исправным.
+// Разъезд при этом МОЛЧАЛИВЫЙ: до правки админки всё выглядит исправным.
+//
+// ⚠️ ПРАВИЛО ЧТЕНИЯ — ИЗ ОБЩЕГО МЕСТА (промт КАРМАНА #1292). Раньше здесь была
+// своя копия обхода проекта (`listFiles`) — вторая реализация того же, что
+// `lib/testSupport.ts` → `sourceFiles`, и копии уже разошлись: эта брала и
+// файлы тестов, а та — нет. Теперь обход один, и сторож читает КОД, а не
+// комментарии (линза §3, стык 28).
 
 const SRC_ROOT = join(process.cwd(), 'src')
-
-const listFiles = (dir: string): string[] => {
-  const found: string[] = []
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name)
-    if (entry.isDirectory()) found.push(...listFiles(full))
-    else if (/\.(ts|tsx)$/.test(entry.name)) found.push(full)
-  }
-  return found
-}
 
 describe('статус подписчика — один источник', () => {
   it('значения прежние', () => {
@@ -61,20 +58,31 @@ describe('статус подписчика — один источник', () =
     //   • миграции — это схема БД, её не переписывают (прод-миграции — по
     //     слову владельца, #017);
     //   • тесты.
-    const allowed = new Set([
-      join(SRC_ROOT, 'lib', 'subscriberStatus.ts'),
-      join(SRC_ROOT, 'payload-types.ts'),
-    ])
-    const offenders: string[] = []
-    for (const file of listFiles(SRC_ROOT)) {
-      if (allowed.has(file)) continue
-      if (/\.test\.tsx?$/.test(file)) continue
-      if (file.includes(`${join('src', 'migrations')}`)) continue
-      const text = readFileSync(file, 'utf8')
-      for (const literal of ["'pending'", '"pending"', "'confirmed'", '"confirmed"']) {
-        if (text.includes(literal)) offenders.push(`${relative(SRC_ROOT, file)}: ${literal}`)
-      }
-    }
+    const offenders = ruleOffenders(
+      SRC_ROOT,
+      (code) => writesValue(code, 'pending') || writesValue(code, 'confirmed'),
+      {
+        allowed: [
+          resolve(SRC_ROOT, 'lib', 'subscriberStatus.ts'),
+          resolve(SRC_ROOT, 'payload-types.ts'),
+        ],
+        skip: (file) => file.includes(`${join('src', 'migrations')}`),
+      },
+    )
     expect(offenders).toEqual([])
+  })
+
+  // Таблица примеров (линза §3, стык 28): правило проверки само проверяется —
+  // иначе дыра в нём живёт тихо.
+  it.each([
+    ["status: 'pending'", true],
+    ['status: "pending"', true],
+    ["status: 'confirmed'", true],
+    ["status: 'draft'", false],
+    ["status: 'pendingish'", false],
+    ['// status: "pending"', false],
+  ])('написание %s → нарушение: %s', (snippet, expected) => {
+    const detected = writesValue(snippet, 'pending') || writesValue(snippet, 'confirmed')
+    expect(detected).toBe(expected)
   })
 })

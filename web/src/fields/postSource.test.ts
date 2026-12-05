@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
 import { Posts } from '../collections/Posts'
-import { sourceFiles, withoutComments, writesFieldName } from '../lib/testSupport'
+import { codeOf, relPath, sourceFiles, writesFieldName } from '../lib/testSupport'
 import {
   INGEST_BODY_SOURCE_URL_KEY,
   INGEST_BODY_VK_POST_ID_KEY,
@@ -51,11 +50,11 @@ import {
 
 const SRC_ROOT = join(process.cwd(), 'src')
 
-/** Файл читается как текст — без комментариев. */
-const codeOf = (file: string): string => withoutComments(readFileSync(file, 'utf8'))
-
-/** Относительный путь файла — как в отчёте сторожа. */
-const rel = (file: string): string => relative(SRC_ROOT, file).split('\\').join('/')
+// ⚠️ ПРАВИЛО ЧТЕНИЯ — ИЗ ОБЩЕГО МЕСТА (промт КАРМАНА #1292). Раньше здесь были
+// свои копии `codeOf` и `rel` — шестая и пятнадцатая копии одного и того же
+// правила (см. `lib/testSupport.ts`). Копии разъехались: часть файлов читала
+// исходник вместе с комментариями, часть — без, а три забыли нормализацию
+// слешей в отчёте.
 
 /** Файлы, которые работают с коллекцией `posts`. */
 const isPostsFile = (file: string): boolean => codeOf(file).includes(`'posts'`)
@@ -141,7 +140,7 @@ describe('группа «Источник (ВК)» поста', () => {
   })
 
   it('СТОРОЖ: в коллекции группа и её поля не объявляются руками', () => {
-    const text = readFileSync(join(SRC_ROOT, 'collections', 'Posts.ts'), 'utf8')
+    const text = codeOf(join(SRC_ROOT, 'collections', 'Posts.ts'))
     const offenders: string[] = []
     for (const name of [POST_SOURCE_GROUP_FIELD, POST_SOURCE_VK_POST_ID_FIELD, POST_SOURCE_URL_FIELD]) {
       if (text.includes(`name: '${name}'`)) offenders.push(`${name}: поле объявлено руками`)
@@ -195,7 +194,7 @@ describe('сторож: контракт группы «Источник (ВК)�
         const code = codeOf(file)
         return code.includes(`'${POST_SOURCE_VK_POST_ID_PATH}'`) || code.includes(`"${POST_SOURCE_VK_POST_ID_PATH}"`)
       })
-      .map(rel)
+      .map((file) => relPath(file, SRC_ROOT))
     expect(offenders).toEqual([])
   })
 
@@ -209,7 +208,7 @@ describe('сторож: контракт группы «Источник (ВК)�
       .filter((file) => file !== resolve(SRC_ROOT, 'payload-types.ts'))
       .filter((file) => !allowed.has(file))
       .filter((file) => writesFieldName(codeOf(file), POST_SOURCE_VK_POST_ID_FIELD))
-      .map(rel)
+      .map((file) => relPath(file, SRC_ROOT))
     expect(offenders).toEqual([])
   })
 
@@ -225,7 +224,7 @@ describe('сторож: контракт группы «Источник (ВК)�
       .filter((file) =>
         [POST_SOURCE_GROUP_FIELD, POST_SOURCE_URL_FIELD].some((name) => writesFieldName(codeOf(file), name)),
       )
-      .map(rel)
+      .map((file) => relPath(file, SRC_ROOT))
     expect(offenders).toEqual([])
   })
 
@@ -245,7 +244,7 @@ describe('сторож: контракт группы «Источник (ВК)�
 
     // И коллекция про ключ тела тоже не знает: объявление группы — контракт
     // поля, а не контракт конвейера.
-    const collectionCode = readFileSync(join(SRC_ROOT, 'collections', 'Posts.ts'), 'utf8')
+    const collectionCode = codeOf(join(SRC_ROOT, 'collections', 'Posts.ts'))
     expect(collectionCode.includes('INGEST_BODY_')).toBe(false)
   })
 })
