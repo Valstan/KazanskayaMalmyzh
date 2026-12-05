@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
-import { codeOf, ruleOffenders, sourceFiles, withoutComments } from '../lib/testSupport'
+import { codeOf, relPath, ruleOffenders, sourceFiles, withoutComments } from '../lib/testSupport'
 
 import { REVALIDATE_TARGETS, revalidatePlan } from './revalidate'
 
@@ -152,9 +152,13 @@ describe('сброс кэша — в одном месте', () => {
   })
 
   it('модулей с хуками ревалидации — один', () => {
-    const hookFiles = sourceFiles(resolve(SRC_ROOT, 'hooks'))
+    const hooksRoot = resolve(SRC_ROOT, 'hooks')
+    const hookFiles = sourceFiles(hooksRoot)
       .filter((file) => /revalidate/i.test(file))
-      .map((file) => file.replace(resolve(SRC_ROOT, 'hooks') + '\\', '').split('\\').join('/'))
+      // Путь — через общее правило (`relPath`): разделитель каталогов на Windows
+      // и на Linux разный, и своя обрезка здесь давала бы зелёный отчёт только
+      // на одной системе (на CI — красный).
+      .map((file) => relPath(file, hooksRoot))
     expect(hookFiles).toEqual(['revalidate.ts'])
   })
 })
