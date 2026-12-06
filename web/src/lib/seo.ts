@@ -13,7 +13,7 @@ import {
   ORG_PHONE_TRADE,
 } from './site'
 
-import { eventInterval } from './datetime'
+import { eventInterval, nextDayIso } from './datetime'
 import type { FestivalEvent } from './festivalEvent'
 import { venueNameOf } from './venues'
 
@@ -23,15 +23,6 @@ import { venueNameOf } from './venues'
 
 // Праздник идёт с 9 утра субботы до утра воскресенья (МСК).
 const FEST_START = `${FEST_DATE_ISO}T09:00:00+03:00`
-
-// Следующий день по ISO-дате. Считаем в UTC, чтобы часовой пояс машины не
-// сдвинул день на единицу.
-const nextDay = (iso: string): string => {
-  const d = new Date(`${iso}T00:00:00Z`)
-  if (Number.isNaN(d.getTime())) return iso
-  d.setUTCDate(d.getUTCDate() + 1)
-  return d.toISOString().slice(0, 10)
-}
 
 // ⚠️ Конец праздника — ТОЖЕ от даты, а не литералом.
 //
@@ -44,7 +35,20 @@ const nextDay = (iso: string): string => {
 //
 // Конец = следующий день в 6 утра: праздник идёт с 9 утра субботы до утра
 // воскресенья. Значение не изменилось — дата праздника прежняя.
-const FEST_END = `${nextDay(FEST_DATE_ISO)}T06:00:00+03:00`
+//
+// ⚠️ СЛЕДУЮЩИЙ ДЕНЬ СЧИТАЕТ ОБЩИЙ ВЛАДЕЛЕЦ (`lib/datetime.ts` → `nextDayIso`).
+// Раньше здесь стоял СВОЙ разбор даты — `new Date(\`${iso}T00:00:00Z\`)`,
+// то есть в проекте жил **второй разбор даты**, и он **перекатывал** дату, как
+// умеет JavaScript: «2026-02-30» разбирается как 2 марта, и «следующий день»
+// вышел бы 3 марта. То есть `endDate` в разметке разошёлся бы с датой
+// праздника **на два дня** — молча, без ошибки и без записи в журнал.
+//
+// Теперь несуществующая дата — это её ОТСУТСТВИЕ: следующего дня нет, и
+// окончания в разметке тоже нет. То же правило, что уже живёт в этом же
+// файле для событий афиши («конец раньше начала — это не окончание, а его
+// отсутствие»).
+const FEST_END_DATE = nextDayIso(FEST_DATE_ISO)
+const FEST_END = FEST_END_DATE === null ? null : `${FEST_END_DATE}T06:00:00+03:00`
 
 const PLACE = {
   '@type': 'Place',
@@ -98,7 +102,10 @@ export function festivalJsonLd(subEvents: FestivalEvent[] = []) {
     '@type': 'Festival',
     name: `${SITE_NAME} — ${FEST_DATE_YEAR}`,
     startDate: FEST_START,
-    endDate: FEST_END,
+    // Окончание — по общему правилу (`lib/datetime.ts` → `nextDayIso`):
+    // несуществующая дата праздника — это её отсутствие, и тогда окончания
+    // нет. Для настоящей даты вывод прежний, побайтно.
+    ...(FEST_END === null ? {} : { endDate: FEST_END }),
     eventStatus: FEST_CANCELLED ? 'https://schema.org/EventCancelled' : 'https://schema.org/EventScheduled',
     eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
     location: PLACE,
