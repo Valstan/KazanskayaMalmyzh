@@ -3,8 +3,8 @@ import { getPayload, type Payload } from 'payload'
 
 import config from '@payload-config'
 import { errorReason } from '../lib/errors'
-import { publishedWhere } from '../lib/publishedWhere'
 import { entryForPath, type SitemapDates } from '../lib/sitemap'
+import { collectFreshness, type SitemapReader } from '../lib/sitemapDates'
 import { SITE_URL } from '../lib/site'
 import { yearsWithPage } from '../lib/years'
 
@@ -14,51 +14,19 @@ import { yearsWithPage } from '../lib/years'
 // афиша меняется не чаще, а каждый хит краулера в БД не ходит.
 export const revalidate = 3600
 
-/** max updatedAt опубликованной коллекции. БД недоступна — null, а не ложь. */
-const maxUpdatedAt = async (
-  payload: Payload,
-  collection: 'events' | 'posts' | 'gallery',
-): Promise<Date | null> => {
-  try {
-    const res = await payload.find({
-      collection,
-      // Правило published — из общего места (`lib/publishedWhere.ts`), а не
-      // вторым текстом здесь: sitemap и страницы должны считать «опубликованное»
-      // одинаково (разбор #832).
-      where: publishedWhere(),
-      sort: '-updatedAt',
-      limit: 1,
-      depth: 0,
-      overrideAccess: true,
-    })
-    const updatedAt = res.docs[0]?.updatedAt
-    return typeof updatedAt === 'string' ? new Date(updatedAt) : null
-  } catch (error) {
-    // Молчать здесь — ровно класс «403 без тела»: отказ неотличим от «данных
-    // нет». Путь редкий (только когда БД недоступна), в журнале — одна строка.
-    console.warn('[sitemap] maxUpdatedAt failed:', errorReason(error))
-    return null
-  }
-}
-
 /**
- * updatedAt глобала карты.
+ * Минимум от payload для владельца дат свежести.
  *
- * /map — единственная страница, которая берёт ДВА источника: афишу (площадки)
- * и глобал `festival-map` (план территории, объекты, вступление). Глобал — своя
- * сущность со своим хуком ревалидации, и правка карты в админке не трогает
- * события: lastmod страницы обязан видеть и его.
+ * ⚠️ Адаптер — потому что `payload.find` перегружен, а правилу нужны ровно
+ * четыре поля. Владелец правила — `lib/sitemapDates.ts`; роут только отдаёт
+ * ему «как читать» и получает даты.
  */
-const mapUpdatedAt = async (payload: Payload): Promise<Date | null> => {
-  try {
-    const global = await payload.findGlobal({ slug: 'festival-map' })
-    const updatedAt = (global as { updatedAt?: unknown } | null)?.updatedAt
-    return typeof updatedAt === 'string' ? new Date(updatedAt) : null
-  } catch (error) {
-    console.warn('[sitemap] глобал карты не прочитан:', errorReason(error))
-    return null
-  }
-}
+const readerOf = (payload: Payload): SitemapReader => ({
+  find: (args) =>
+    payload.find(args) as unknown as Promise<{ docs: { updatedAt?: unknown }[] }>,
+  findGlobal: (args) =>
+    payload.findGlobal(args) as unknown as Promise<{ updatedAt?: unknown } | null>,
+})
 
 /**
  * Даты для sitemap — с одной обоймой на всю БД.
@@ -69,20 +37,15 @@ const mapUpdatedAt = async (payload: Payload): Promise<Date | null> => {
  * (все остальные публичные страницы ловят отказ и отдают заглушку) — просто
  * пустая база. Теперь дата — просто отсутствует, а карта сайта остаётся
  * живой: lastmod молчит, но и не врёт.
+ *
+ * ⚠️ Правило разбора даты — в общем месте (`lib/datetime.ts` → `parseDateMs`),
+ * а владелец «что и как читается» — `lib/sitemapDates.ts`. Раньше и то и
+ * другое жило здесь, в роуте, и даты разбирались мимо общего правила.
  */
 const collectDates = async (): Promise<SitemapDates> => {
   try {
     const payload = await getPayload({ config })
-    const [events, posts, map, gallery] = await Promise.all([
-      maxUpdatedAt(payload, 'events'),
-      maxUpdatedAt(payload, 'posts'),
-      mapUpdatedAt(payload),
-      // /gallery читает альбомы из базы — без этой даты правка альбома меняла
-      // страницу, а lastmod молчал (промт КАРМАНА #1036; та же болезнь, что
-      // чинили для карты в #832).
-      maxUpdatedAt(payload, 'gallery'),
-    ])
-    return { events, posts, map, gallery }
+    return await collectFreshness(readerOf(payload))
   } catch (error) {
     console.warn('[sitemap] база недоступна — карта сайта без дат:', errorReason(error))
     return { events: null, posts: null, map: null, gallery: null }

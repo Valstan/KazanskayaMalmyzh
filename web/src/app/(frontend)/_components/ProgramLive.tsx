@@ -3,6 +3,7 @@
 import React, { useMemo } from 'react'
 
 import { eventInterval, formatMoscowTime, parseDateMs } from '../../../lib/datetime'
+import type { FestivalEventItem } from '../../../lib/festivalEvent'
 
 import { useNow } from '../../../lib/useNow'
 
@@ -15,21 +16,11 @@ import { venueLabelOf, venueNameOf } from '../../../lib/venues'
 // считаются на клиенте после монтирования (тик раз в минуту) — сервер отдаёт
 // нейтральную разметку, hydration-mismatch нет, ISR-staleness не влияет.
 
-export type ProgramEvent = {
-  id: number | string
-  title: string
-  summary?: string | null
-  startDate: string
-  endDate?: string | null
-  location?: string | null
-  venue?: string | null
-}
-
 type Status = 'live' | 'next' | 'upcoming' | 'past'
 
 type EventVisual = { src: string; alt: string }
 
-function visualForEvent(event: ProgramEvent): EventVisual {
+function visualForEvent(event: FestivalEventItem): EventVisual {
   // Площадка и место — по общему правилу (`lib/venues.ts`): сырые поля тут
   // брать нельзя, иначе одно и то же событие называло бы своё место разными
   // способами (промт КАРМАНА #1036).
@@ -64,7 +55,15 @@ function visualForEvent(event: ProgramEvent): EventVisual {
 // чтобы «Сейчас идёт» не пустовал между точечными пунктами афиши.
 const DEFAULT_DURATION_MS = 60 * 60_000
 
-export function ProgramLive({ events }: { events: ProgramEvent[] }) {
+/**
+ * Живой режим программы.
+ *
+ * ⚠️ Форма события — из общего места (`lib/festivalEvent.ts` →
+ * `FestivalEventItem`): раньше она была объявлена здесь своей копией, а ещё в
+ * двух модулях, и копии разъезжались по мелочам (линза §2). Имени-второго-пути
+ * нет: потребители берут форму у владельца.
+ */
+export function ProgramLive({ events }: { events: FestivalEventItem[] }) {
   const now = useNow(60_000)
 
   const statusById = useMemo(() => {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 
-import type { FestivalSubEvent } from './seo'
+import type { FestivalEvent } from './festivalEvent'
 // Каждый тест берёт модуль заново: festivalJsonLd читает FEST_CANCELLED на уровне
 // модуля, поэтому подменять флаг можно только до импорта. Дата праздника
 // подменяется там же — из неё считается конец праздника.
@@ -17,7 +17,7 @@ async function loadSeo(cancelled: boolean, festDateIso?: string) {
   return import('./seo')
 }
 
-const EVENTS: FestivalSubEvent[] = [
+const EVENTS: FestivalEvent[] = [
   { title: 'Город мастеров', startDate: '2026-07-25T09:00:00+03:00', endDate: '2026-07-25T15:00:00+03:00', venue: 'Городской парк' },
   { title: 'Карнавальное шествие', startDate: '2026-07-25T11:00:00+03:00', summary: 'От РЦКД к стадиону' },
 ]

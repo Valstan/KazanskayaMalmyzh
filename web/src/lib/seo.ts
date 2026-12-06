@@ -14,6 +14,7 @@ import {
 } from './site'
 
 import { eventInterval } from './datetime'
+import type { FestivalEvent } from './festivalEvent'
 import { venueNameOf } from './venues'
 
 // SEO/GEO-пакет #051: JSON-LD праздника. Один источник для главной и /program,
@@ -56,24 +57,6 @@ const PLACE = {
   },
 }
 
-export type FestivalSubEvent = {
-  title: string
-  summary?: string | null
-  startDate: string
-  endDate?: string | null
-  venue?: string | null
-  /**
-   * Место проведения — поле коллекции `events`.
-   *
-   * ⚠️ Раньше его не было в типе, хотя события приходят прямо из базы
-   * (`/program` → `findPublishedEvents`), то есть поле там есть. Из-за этого
-   * площадку пришлось брать из сырого `venue`, минуя общее правило
-   * (`lib/venues.ts` → `venueNameOf`), — а оно умеет и площадку, и место
-   * проведения (промт КАРМАНА #1036).
-   */
-  location?: string | null
-}
-
 const DESCRIPTION =
   'Главный праздник Малмыжского района: карнавальное шествие по теме года, «Город мастеров», «Этногород», торговые ряды, вечерняя программа и фейерверк.'
 
@@ -103,8 +86,13 @@ export const jsonLdScript = (data: unknown): string =>
  * При отмене — `EventCancelled` с сохранённой исходной датой (требование
  * Google для отменённых событий) и без offers: «бесплатный вход» на
  * несостоявшийся праздник — противоречие.
+ *
+ * ⚠️ Форма события — из общего места (`lib/festivalEvent.ts` → `FestivalEvent`):
+ * раньше она была объявлена здесь своей копией, а ещё в двух модулях, и копии
+ * разъезжались по мелочам (линза §2). Имени-второго-пути нет: потребители
+ * берут форму у владельца.
  */
-export function festivalJsonLd(subEvents: FestivalSubEvent[] = []) {
+export function festivalJsonLd(subEvents: FestivalEvent[] = []) {
   return {
     '@context': 'https://schema.org',
     '@type': 'Festival',

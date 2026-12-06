@@ -2,10 +2,11 @@ import type { Metadata } from 'next'
 
 import { festivalJsonLd, jsonLdScript, programFaq, programFaqJsonLd } from '../../../lib/seo'
 import { findPublishedEvents } from '../../../lib/published'
+import type { FestivalEventItem } from '../../../lib/festivalEvent'
 import { FEST_AFISHA_SOURCE_URL, FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_NOTE, FEST_DATE_SHORT, FEST_DATE_YEAR, FEST_THEME } from '../../../lib/site'
 import { Hero, Figure } from '../_components/Hero'
 import { CancelPlate } from '../_components/CancelNotice'
-import { ProgramLive, type ProgramEvent } from '../_components/ProgramLive'
+import { ProgramLive } from '../_components/ProgramLive'
 
 // Страница читает афишу из БД, а сборка идёт в CI против пустой эфемерной базы
 // (G20 — бокс не тянет next build). С `revalidate` в пререндер попадал бы каркас
@@ -26,7 +27,7 @@ export default async function ProgramPage() {
   // Афиша — тем же путём, что и остальные публичные страницы: published
   // отбирает один хелпер (`lib/published.ts`), отказ по базе виден в журнале,
   // а страница отдаёт заглушку (пустая БД в CI).
-  const events: ProgramEvent[] = await findPublishedEvents()
+  const events: FestivalEventItem[] = await findPublishedEvents()
 
   // JSON-LD #051: Festival c subEvent из опубликованной афиши + FAQ (ответы
   // дублируют видимый контент страницы).

@@ -3,6 +3,7 @@
 // §3 «Пиктограммы площадок» — восемь знаков).
 
 import { eventInterval } from './datetime'
+import type { FestivalEvent, FestivalVenue } from './festivalEvent'
 
 export type VenueItem = {
   title: string
@@ -69,17 +70,6 @@ export function venueIconFor(name: string): VenueIconKey | null {
 
 // ── Группировка афиши по площадкам ──────────────────────────────────────────
 
-/** Событие афиши — те поля, что нужны для группировки по площадкам. */
-export type VenueEvent = {
-  title: string
-  startDate: string
-  endDate?: string | null
-  /** Площадка / сцена — по контракту поля это ИМЯ площадки. */
-  venue?: string | null
-  /** Место проведения — «где именно» (адрес, ориентир). */
-  location?: string | null
-}
-
 export type VenueGroup = { name: string; icon: VenueIconKey | null; items: (VenueItem & { time: string })[] }
 
 /**
@@ -97,8 +87,12 @@ export type VenueGroup = { name: string; icon: VenueIconKey | null; items: (Venu
  *
  * Теперь обе берут одни и те же нормализованные значения: края обрезаны,
  * пустые отброшены, одинаковые — один кусок.
+ *
+ * ⚠️ Форма «места события» — из общего места (`lib/festivalEvent.ts` →
+ * `FestivalVenue`): раньше структурный тип был написан руками в трёх
+ * сигнатурах этого модуля, то есть одно правило, объявленное трижды.
  */
-const venueParts = (event: { venue?: string | null; location?: string | null }): string[] =>
+const venueParts = (event: FestivalVenue): string[] =>
   [event.venue ?? '', event.location ?? ''].map((part) => part.trim()).filter(Boolean)
 
 /**
@@ -119,8 +113,7 @@ const venueParts = (event: { venue?: string | null; location?: string | null }):
  * Если площадка не заполнена — берём место проведения: прежнее поведение для
  * таких событий сохранено (иначе они выпали бы из карты совсем).
  */
-export const venueNameOf = (event: { venue?: string | null; location?: string | null }): string =>
-  venueParts(event)[0] ?? ''
+export const venueNameOf = (event: FestivalVenue): string => venueParts(event)[0] ?? ''
 
 /**
  * Строка «где» для показа в тексте: площадка и, если она есть, место проведения.
@@ -131,7 +124,7 @@ export const venueNameOf = (event: { venue?: string | null; location?: string | 
  * `venueParts`), и раньше каждое жило в своём файле (здесь — группировка, в
  * компоненте программы — строка «где»), и правка одного не трогала второе.
  */
-export const venueLabelOf = (event: { venue?: string | null; location?: string | null }): string =>
+export const venueLabelOf = (event: FestivalVenue): string =>
   [...new Set(venueParts(event))].join(' · ')
 
 /**
@@ -139,7 +132,7 @@ export const venueLabelOf = (event: { venue?: string | null; location?: string |
  * по площадке, порядок групп — по времени первого события, события внутри
  * площадки — по compareVenueItems (равное начало: точечное перед длящимся).
  */
-export function groupByVenue(events: VenueEvent[]): VenueGroup[] {
+export function groupByVenue(events: FestivalEvent[]): VenueGroup[] {
   const groups = new Map<string, VenueGroup>()
   for (const e of events) {
     const name = venueNameOf(e)
