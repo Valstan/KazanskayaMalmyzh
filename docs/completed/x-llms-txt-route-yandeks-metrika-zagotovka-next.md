@@ -1,0 +1,3 @@
+# [x] /llms.txt (route), Яндекс.Метрика-заготовка (`NEXT_PUBLIC_YM_ID`, компонент Metrika)…
+
+- [x] /llms.txt (route), Яндекс.Метрика-заготовка (`NEXT_PUBLIC_YM_ID`, компонент Metrika) — 2026-07-16.

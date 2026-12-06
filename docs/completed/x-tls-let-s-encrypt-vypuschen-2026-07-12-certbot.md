@@ -1,0 +1,3 @@
+# [x] TLS (Let's Encrypt) — выпущен 2026-07-12 (certbot --nginx, авто-продление стандартным…
+
+- [x] TLS (Let's Encrypt) — выпущен 2026-07-12 (certbot --nginx, авто-продление стандартным таймером certbot).
