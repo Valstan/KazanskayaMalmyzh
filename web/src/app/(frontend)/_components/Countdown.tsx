@@ -2,6 +2,8 @@
 
 import React from 'react'
 
+import { parseDateMs } from '../../../lib/datetime'
+
 import { useNow } from '../../../lib/useNow'
 
 // Обратный отсчёт до открытия праздника (лубок-редизайн, спека §2 «Первый экран»):
@@ -29,7 +31,19 @@ export function Countdown({ startIso }: { startIso: string }) {
 
   if (now === null) return <div className="countdown" aria-hidden />
 
-  const start = new Date(startIso).getTime()
+  // ⚠️ Дата разбирается по общему правилу (`lib/datetime.ts` → `parseDateMs`):
+  // «пустое и неразбираемое — это ОТСУТСТВИЕ даты, а не „нулевое время“».
+  //
+  // Раньше стояло `new Date(startIso).getTime()` — то есть СВОЙ разбор даты,
+  // мимо владельца. На негодной дате это `NaN`, а `NaN <= 0` — это `false`,
+  // то есть ветка «праздник идёт / отсчёт кончился» не срабатывала, и
+  // компонент уходил в расчёт остатка: `Math.floor(NaN / 86_400_000)` — тоже
+  // `NaN`. На экране появлялось «NaN дней · NaN часов · NaN минут · NaN
+  // секунд» — то есть на главной странице висел мусор, молча и без записи в
+  // журнал (промт КАРМАНА #1419).
+  const start = parseDateMs(startIso)
+  if (start === null) return null
+
   const diff = start - now
 
   if (diff <= 0) {

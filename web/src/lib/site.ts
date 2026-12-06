@@ -1,5 +1,5 @@
 // Константы сайта. Все внешние URL — строго punycode (G133/G134).
-import { calendarDateExists } from './datetime'
+import { isoCalendarDate } from './datetime'
 
 export const SITE_URL = process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3000'
 // Префикс имени сессионной cookie админки. Payload соберёт из него
@@ -66,22 +66,18 @@ type FestDate = { day: number; month: string; year: number; weekday: { nom: stri
  * почти каждая страница, и опечатка в дате не должна ронять сайт целиком. Саму
  * опечатку ловит тест `site.test.ts` — до выкатки.
  *
- * Проверка существования даты — общая (`lib/datetime.ts` → `calendarDateExists`):
- * раньше та же проверка была написана здесь второй копией, а в приёмнике — третьей
- * (промт КАРМАНА #979).
+ * Правило разбора — одно на проект (`lib/datetime.ts` → `isoCalendarDate`): строка
+ * разбирается в компоненты, дата проверяется на существование (`calendarDateExists`),
+ * а день недели считается там же. Раньше то же правило было написано здесь второй
+ * копией, а в `lib/seo.ts` — третьей (конец праздника), и копии перекатывали
+ * несуществующую дату по-разному (промт КАРМАНА #979, #1419).
  */
 const parseFestDate = (iso: string): FestDate | null => {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim())
-  if (!match) return null
-  const year = Number(match[1])
-  const month = Number(match[2])
-  const day = Number(match[3])
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null
-  if (!calendarDateExists(year, month, day)) return null
-  const date = new Date(`${iso.trim()}T12:00:00Z`)
-  const weekday = WEEKDAYS[date.getUTCDay()]
+  const parts = isoCalendarDate(iso)
+  if (!parts) return null
+  const weekday = WEEKDAYS[parts.weekday]
   if (!weekday) return null
-  return { day, month: MONTHS_GENITIVE[month - 1], year, weekday }
+  return { day: parts.day, month: MONTHS_GENITIVE[parts.month - 1], year: parts.year, weekday }
 }
 
 const festDate = parseFestDate(FEST_DATE_ISO)
