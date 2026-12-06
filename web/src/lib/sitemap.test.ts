@@ -83,4 +83,20 @@ describe('latestOf', () => {
     expect(latestOf(null, a)).toEqual(a)
     expect(latestOf(null, null)).toBeNull()
   })
+
+  // ⚠️ «Некорректная дата» (`new Date('мусор')`) — это ОБЪЕКТ Date, у которого
+  // getTime() → NaN. Сравнение `NaN >= NaN` — это false, то есть раньше такая
+  // дата МОЛЧА ПРОИГРЫВАЛА настоящей: карта отдавала дату другого раздела
+  // вместо «даты нет». Теперь негодная дата — это её отсутствие
+  // (промт КАРМАНА #1411).
+  it('некорректная дата — это её отсутствие, а не «проигравшая» дата', () => {
+    const broken = new Date('вчера')
+    const real = new Date('2026-02-01T00:00:00.000Z')
+    expect(broken instanceof Date).toBe(true)
+    expect(latestOf(broken, real)).toEqual(real)
+    expect(latestOf(real, broken)).toEqual(real)
+    expect(latestOf(broken, null)).toBeNull()
+    expect(latestOf(null, broken)).toBeNull()
+    expect(latestOf(broken, broken)).toBeNull()
+  })
 })

@@ -2,7 +2,8 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi, afterEach } from 'vitest'
 
-import { ProgramLive, type ProgramEvent } from './ProgramLive'
+import { ProgramLive } from './ProgramLive'
+import type { FestivalEventItem } from '../../../lib/festivalEvent'
 
 // Видимый вывод программы — проверяем на рендере, а не на копии правила.
 //
@@ -26,10 +27,10 @@ import { ProgramLive, type ProgramEvent } from './ProgramLive'
 // Рендер серверный: `useNow` отдаёт серверный снимок `null` (см. `lib/useNow.ts`),
 // то есть бейджи live/next не появляются, а список событий печатается как есть.
 
-const render = (events: ProgramEvent[]): string =>
+const render = (events: FestivalEventItem[]): string =>
   renderToStaticMarkup(React.createElement(ProgramLive, { events }))
 
-const EVENT_REVERSED: ProgramEvent[] = [
+const EVENT_REVERSED: FestivalEventItem[] = [
   {
     id: 1,
     title: 'Концерт',
@@ -50,7 +51,7 @@ async function loadLive() {
   vi.doMock('../../../lib/useNow', () => ({ useNow: () => NOW }))
   vi.doMock('../../../lib/site', () => ({ FEST_CANCELLED: false }))
   const mod = await import('./ProgramLive')
-  return (events: ProgramEvent[]): string =>
+  return (events: FestivalEventItem[]): string =>
     renderToStaticMarkup(React.createElement(mod.ProgramLive, { events }))
 }
 
@@ -119,7 +120,7 @@ describe('строка «где» в программе', () => {
 // одних пробелов в баннере печаталась как «   », а место проведения (при пустой
 // площадке) не попадало вовсе — хотя в списке под баннером было видно «Парк».
 describe('баннер «Далее»: площадка по общему правилу', () => {
-  const NEXT: ProgramEvent = {
+  const NEXT: FestivalEventItem = {
     id: 10,
     title: 'Концерт',
     startDate: '2026-07-25T11:00:00+03:00',

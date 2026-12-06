@@ -4,6 +4,8 @@
 // краулер отсутствие lastmod переживает спокойно, а ложь про «всё изменилось
 // только что» учит его нам не верить.
 
+import { isValidDate } from './datetime'
+
 export type SitemapDates = {
   /** max updatedAt опубликованных событий (для /program) */
   events: Date | null
@@ -29,11 +31,26 @@ export type SitemapDates = {
   gallery: Date | null
 }
 
-/** Позднейшая из двух дат (null — даты нет). */
+/**
+ * Позднейшая из двух дат (null — даты нет).
+ *
+ * ⚠️ НЕГОДНАЯ ДАТА — ЭТО ЕЕ ОТСУТСТВИЕ (промт КАРМАНА #1411). Раньше правило
+ * сравнивало даты через `getTime()`, а у «некорректной даты» (`new Date('мусор')`
+ * — объект `Date`, у которого `getTime()` → `NaN`) сравнение `NaN >= NaN` даёт
+ * `false`. То есть такая дата МОЛЧА ПРОИГРЫВАЛА настоящей: карта сайта отдавала
+ * дату другого раздела вместо «даты нет» — то есть краулер получал неверный
+ * `lastmod`, и отличать это от «даты не было» было нельзя.
+ *
+ * Теперь негодная дата — это отсутствие даты (общее правило —
+ * `lib/datetime.ts` → `isValidDate`). Для настоящих дат вывод прежний,
+ * побайтно.
+ */
 export const latestOf = (a: Date | null, b: Date | null): Date | null => {
-  if (!a) return b
-  if (!b) return a
-  return a.getTime() >= b.getTime() ? a : b
+  const left = isValidDate(a) ? a : null
+  const right = isValidDate(b) ? b : null
+  if (!left) return right
+  if (!right) return left
+  return left.getTime() >= right.getTime() ? left : right
 }
 
 export type SitemapEntry = {
