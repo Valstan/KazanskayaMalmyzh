@@ -4,6 +4,7 @@ import Link from 'next/link'
 import React, { useState } from 'react'
 
 import { NEXT_FEST_YEAR } from '../../../lib/site'
+import { subscribeErrorMessage } from '../../../lib/notifyErrors'
 
 // Форма «позовите меня на дату 2027» (вскрытие 08.10): единственный механизм
 // захвата на сайте. Сервер (POST /api/notify/subscribe) валидирует, троттлит
@@ -30,14 +31,7 @@ export function NotifyForm() {
         setEmail('')
         return
       }
-      setState({
-        error:
-          data?.error === 'invalid-email'
-            ? 'Похоже, в адресе опечатка — проверьте и попробуйте снова.'
-            : data?.error === 'too-many'
-              ? 'Слишком много попыток — попробуйте через час.'
-              : 'Письмо не ушло — попробуйте позже.',
-      })
+      setState({ error: subscribeErrorMessage(data?.error) })
     } catch {
       setState({ error: 'Не получилось отправить — проверьте соединение и попробуйте снова.' })
     }
