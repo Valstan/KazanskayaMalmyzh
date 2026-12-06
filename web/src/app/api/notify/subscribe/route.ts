@@ -11,6 +11,12 @@ import { isUniqueViolation } from '../../../../lib/dbErrors'
 import { errorReason } from '../../../../lib/errors'
 import { readJsonBody } from '../../../../lib/jsonBody'
 import {
+  SUBSCRIBE_ERROR_INVALID_EMAIL,
+  SUBSCRIBE_ERROR_INVALID_JSON,
+  SUBSCRIBE_ERROR_MAIL_FAILED,
+  SUBSCRIBE_ERROR_TOO_MANY,
+} from '../../../../lib/notifyErrors'
+import {
   buildConfirmEmail,
   clientIp,
   findSubscriberByEmail,
@@ -43,11 +49,15 @@ export async function POST(request: Request): Promise<NextResponse> {
   // Тело — объект. `null` разбирается в JSON без ошибки, но обращение к полю
   // тела упало бы TypeError'ом (500 вместо 400) — см. `lib/jsonBody.ts`.
   const parsed = await readJsonBody<{ email?: unknown; [key: string]: unknown }>(request)
-  if (!parsed.ok) return NextResponse.json({ error: 'invalid-json' }, { status: 400 })
+  if (!parsed.ok) {
+    return NextResponse.json({ error: SUBSCRIBE_ERROR_INVALID_JSON }, { status: 400 })
+  }
   const body = parsed.body
 
   const email = normalizeEmail(body.email)
-  if (!email) return NextResponse.json({ error: 'invalid-email' }, { status: 400 })
+  if (!email) {
+    return NextResponse.json({ error: SUBSCRIBE_ERROR_INVALID_EMAIL }, { status: 400 })
+  }
 
   // Бот в ловушке — отвечаем как успехом, письмо никому не уходит.
   if (typeof body[HONEYPOT_FIELD] === 'string' && body[HONEYPOT_FIELD] !== '') {
@@ -56,7 +66,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const ip = clientIp(request.headers.get('x-forwarded-for'))
   if (!takeThrottleSlot(slots, ip, Date.now())) {
-    return NextResponse.json({ error: 'too-many' }, { status: 429 })
+    return NextResponse.json({ error: SUBSCRIBE_ERROR_TOO_MANY }, { status: 429 })
   }
 
   const payload = await getPayload({ config })
@@ -111,7 +121,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       // 400, а не 500. Раньше такое исключение уходило наружу, и человек на
       // ровном месте видел «ошибка сервера» вместо ответа про адрес.
       console.error(`[notify/subscribe] адрес отвергнут проверкой поля: ${err.message}`)
-      return NextResponse.json({ error: 'invalid-email' }, { status: 400 })
+      return NextResponse.json({ error: SUBSCRIBE_ERROR_INVALID_EMAIL }, { status: 400 })
     }
     // Гонка (уникальный индекс) или отказ базы: если строка есть — работаем как
     // с повторной заявкой, поворачиваем токен. Если строки нет (отказ базы, а не
@@ -163,7 +173,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     } else if (rotatedId !== null) {
       await restoreSubscriberToken(payload, rotatedId, previousTokenHash)
     }
-    return NextResponse.json({ error: 'mail-failed' }, { status: 502 })
+    return NextResponse.json({ error: SUBSCRIBE_ERROR_MAIL_FAILED }, { status: 502 })
   }
 
   return NextResponse.json({ ok: true })
