@@ -1,0 +1,3 @@
+# [x] KARMAN-зеркало (ADR-0006) — комната `kazanskayamalmyzh` (id=11), rw-токен, 6…
+
+- [x] KARMAN-зеркало (ADR-0006) — комната `kazanskayamalmyzh` (id=11), rw-токен, 6 секретов; токен также в `~/.kazanskaya_karman_token` dev-машины.
