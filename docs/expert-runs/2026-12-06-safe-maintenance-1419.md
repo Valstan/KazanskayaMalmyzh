@@ -135,15 +135,23 @@ NaN секунд».
 требовалась). Проверка — **фактами и тестами**:
 
 - **красный прогон доказан эмпирически.** На **прежнем** коде (`lib/seo.ts`, `lib/site.ts`,
-  `_components/Countdown.tsx` возвращены из `origin/main`, тесты — новые) красные **7** тестов:
+  `_components/Countdown.tsx`, `lib/testSupport.ts` возвращены из `origin/main`, тесты — новые)
+  красные **26** тестов на 3 файлах; из них **7 показывают сам дефект** (то есть отчёт называет
+  расхождение, а не «нет функции»):
   - `expected '2026-03-03T06:00:00+03:00' to be undefined` — **разъезд `endDate` на два дня**;
-  - `expected '<div class="countdown" role="timer" a…' not to contain 'NaN'` — мусор на главной;
+  - `expected '<div class="countdown" role="timer" a…' not to contain 'NaN'` (два теста) — мусор
+    на главной;
   - `expected [ …(3) ] to deeply equal []` с именами
     `app/(frontend)/_components/Countdown.tsx`, `lib/seo.ts`, `lib/site.ts` — сторож разбора;
-  - `expected [] to deeply equal [ 'lib/site.ts' ]` и `expected [] to deeply equal [ 'lib/seo.ts' ]` —
-    «потребитель берёт у владельца».
-  При этом **соседние** тесты «настоящие даты — как прежде» на прежнем коде **зелёные** — то есть
-  набор принимаемых значений починка не тронула. После починки те же тесты зелёные.
+  - `expected [ 'lib/ingest.ts', 'lib/site.ts' ] to deeply equal [ 'lib/ingest.ts' ]` и по
+    `expected [] to deeply equal [ 'lib/site.ts' ]` / `[ 'lib/seo.ts' ]` — «потребитель берёт у
+    владельца».
+  Остальные **19** красных — из-за отсутствия нового владельца на прежнем коде
+  (`(0 , nextDayIso) is not a function`, `(0 , isoCalendarDate) is not a function`,
+  `(0 , codeOnly) is not a function`): то есть прежний код **не знает** правил, которые его
+  сторожят. При этом **соседние** тесты «настоящие даты — как прежде» на прежнем коде **зелёные**
+  (815 зелёных) — то есть набор принимаемых значений починка не тронула. После починки те же
+  тесты зелёные.
 - **ложный зелёный доказан эмпирически.** Посаженный нарушитель
   (`lib/__tmp_violation.ts` с `Date.parse(raw)`): сторож **черновика** (только `new Date(`) даёт
   «нарушений нет» — то есть **зелёный при фактическом нарушении**, — а сторож после починки называет
