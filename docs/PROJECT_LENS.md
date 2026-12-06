@@ -797,12 +797,14 @@
     **обе** формы разбора, а правило чтения кода — одно место (`lib/testSupport.ts` → `codeOnly` /
     `codeOnlyOf`: литерал — это данные, а не код).
     ✅ **Красный прогон доказан эмпирически:** на **прежнем** коде (`lib/seo.ts`, `lib/site.ts`,
-    `Countdown.tsx` возвращены из `origin/main`) красные **7** тестов, в том числе
-    `expected '2026-03-03T06:00:00+03:00' to be undefined` (разъезд `endDate` на два дня),
-    `expected '<div class="countdown" role="timer" a…' not to contain 'NaN'` и
-    `expected [ …(3) ] to deeply equal []` с именами
-    `app/(frontend)/_components/Countdown.tsx`, `lib/seo.ts`, `lib/site.ts`; **соседние** тесты
-    «настоящие даты — как прежде» на прежнем коде **зелёные**. **Ложный зелёный доказан
+    `Countdown.tsx`, `lib/testSupport.ts` возвращены из `origin/main`) красные **26** тестов, из них
+    **7 показывают сам дефект**: `expected '2026-03-03T06:00:00+03:00' to be undefined` (разъезд
+    `endDate` на два дня), `expected '<div class="countdown" role="timer" a…' not to contain 'NaN'`
+    (мусор на главной; два теста), `expected [ …(3) ] to deeply equal []` с именами
+    `app/(frontend)/_components/Countdown.tsx`, `lib/seo.ts`, `lib/site.ts` и ещё три проверки
+    «потребитель берёт у владельца»; остальные 19 красных — из-за отсутствия нового владельца на
+    прежнем коде (`is not a function`); **соседние** тесты «настоящие даты — как прежде» на прежнем
+    коде **зелёные** (815 зелёных). **Ложный зелёный доказан
     эмпирически:** посаженный нарушитель (`lib/__tmp_violation.ts` с `Date.parse(raw)`) сторожом
     **черновика** проходил **молча**, — а сторож после починки называет файл.
     ⚠️ **ГРАНИЦА НАЗВАНА ЧЕСТНО:** негодная дата праздника — единственный путь к разъезду `endDate`,
