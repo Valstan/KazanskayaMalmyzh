@@ -21,7 +21,6 @@ import {
   clientIp,
   findSubscriberByEmail,
   hashToken,
-  HONEYPOT_FIELD,
   mintToken,
   normalizeEmail,
   restoreSubscriberToken,
@@ -29,6 +28,7 @@ import {
   takeThrottleSlot,
   type ThrottleStore,
 } from '../../../../lib/notify'
+import { HONEYPOT_FIELD, isHoneypotFilled } from '../../../../lib/notifyHoneypot'
 import { SITE_URL } from '../../../../lib/site'
 import {
   SUBSCRIBER_STATUS_CONFIRMED,
@@ -37,6 +37,11 @@ import {
 
 // POST /api/notify/subscribe — «позовите меня на дату 2027» (вскрытие 08.10).
 // Тело: { email, [company] }. `company` — honeypot: бот заполняет, человек нет.
+//
+// ⚠️ Имя поля ловушки и условие её срабатывания — из владельца
+// (`lib/notifyHoneypot.ts`, промт КАРМАНА #1454): раньше имя было написано
+// руками и здесь, и в форме, и разъезд был молчаливым — ловушка просто
+// переставала ловить.
 //
 // Модель: формат+honeypot+троттлинг на входе, double opt-in письмом, в БД —
 // только хэш токена. Ответ всегда `{ok:true}` при принятии (включая повтор и
@@ -60,7 +65,21 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   // Бот в ловушке — отвечаем как успехом, письмо никому не уходит.
-  if (typeof body[HONEYPOT_FIELD] === 'string' && body[HONEYPOT_FIELD] !== '') {
+  //
+  // ⚠️ УСЛОВИЕ — ИЗ ВЛАДЕЛЬЦА (`lib/notifyHoneypot.ts` → `isHoneypotFilled`,
+  // промт КАРМАНА #1454, замер 07.12). Раньше здесь стояло
+  // `typeof body[HONEYPOT_FIELD] === 'string' && body[HONEYPOT_FIELD] !== ''` —
+  // то есть ловушка срабатывала ТОЛЬКО на непустую строку. Бот шлёт JSON сам и
+  // не обязан присылать строку: `company: 123` (или `true`, или объект, или
+  // массив) проходил ловушку НАСКВОЗЬ — строка подписчика создавалась, письмо
+  // уходило, троттлинг тратил слот. То есть ловушка молча пропускала ровно
+  // тот случай, ради которого существует, а `typeof` был сужением типов
+  // TypeScript, а не замыслом.
+  //
+  // Порядок проверок прежний: адрес — первым (бот с мусорным адресом и
+  // ловушкой получает тот же 400, что и человек с опечаткой), ловушка — перед
+  // троттлингом и записью в базу.
+  if (isHoneypotFilled(body[HONEYPOT_FIELD])) {
     return NextResponse.json({ ok: true })
   }
 

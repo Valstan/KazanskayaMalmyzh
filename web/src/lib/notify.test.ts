@@ -11,7 +11,6 @@ import {
   findSubscriberByEmail,
   findSubscriberByToken,
   hashToken,
-  HONEYPOT_FIELD,
   isTokenFormat,
   mintToken,
   normalizeEmail,
@@ -96,12 +95,6 @@ describe('правило поля адреса', () => {
     // 5 с и краснел по таймауту, а не по существу. Проверка от этого не
     // меняется — меняется только бюджет времени.
   }, 20_000)
-})
-
-describe('honeypot', () => {
-  it('имя поля стабильно и документировано', () => {
-    expect(HONEYPOT_FIELD).toBe('company')
-  })
 })
 
 describe('takeThrottleSlot', () => {

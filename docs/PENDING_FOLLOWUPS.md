@@ -5,7 +5,9 @@
 > [`COMPLETED.md`](COMPLETED.md).
 > Найти запись — по названию: строка индекса ниже, тело — по тому же названию в своём доме.
 
-## Открытые хвосты (54)
+## Открытые хвосты (55)
+
+- [ ] **Поле-ловушка уводится за экран CSS'ом, а называется `company` — то есть ровно так, как его умеет подставлять автозаполнение браузера (2026-12-07, раунд #1454, находка при замере).** → [pending/lovushka-dlya-botov-i-avtozapolnenie-brauzera.md](pending/lovushka-dlya-botov-i-avtozapolnenie-brauzera.md)
 
 - [ ] **`VisitorServerFields` в `web/src/fields/visitors.ts` — экспорт без единого использования (2026-12-07, раунд #1448, находка при замере).** → [pending/eksport-visitorserverfields-v-web-src-fields-visitors-ts.md](pending/eksport-visitorserverfields-v-web-src-fields-visitors-ts.md)
 

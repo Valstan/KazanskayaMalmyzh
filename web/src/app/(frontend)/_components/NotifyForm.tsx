@@ -6,11 +6,17 @@ import React, { useState } from 'react'
 import { API_ROUTES } from '../../../lib/apiRoutes'
 import { NEXT_FEST_YEAR } from '../../../lib/site'
 import { subscribeErrorMessage } from '../../../lib/notifyErrors'
+import { HONEYPOT_FIELD } from '../../../lib/notifyHoneypot'
 
 // Форма «позовите меня на дату 2027» (вскрытие 08.10): единственный механизм
 // захвата на сайте. Сервер (POST /api/notify/subscribe) валидирует, троттлит
 // и шлёт double opt-in; здесь только сбор адреса и честные статусы.
-// Honeypot-поле `company` человек не видит (CSS уводит за экран) — бот заполняет.
+// Honeypot-поле человек не видит (CSS уводит за экран) — бот заполняет.
+//
+// ⚠️ Имя поля ловушки — из владельца (`lib/notifyHoneypot.ts`, промт КАРМАНА
+// #1454): раньше оно было написано руками здесь (`name="company"` и ключ
+// `company` в теле запроса) и отдельно на сервере, и разъезд был молчаливым —
+// ловушка просто переставала ловить.
 export function NotifyForm() {
   const [email, setEmail] = useState('')
   const [trap, setTrap] = useState('')
@@ -24,7 +30,7 @@ export function NotifyForm() {
       const res = await fetch(API_ROUTES.notifySubscribe, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email, company: trap }),
+        body: JSON.stringify({ email, [HONEYPOT_FIELD]: trap }),
       })
       const data = (await res.json().catch(() => null)) as { ok?: true; error?: string } | null
       if (res.ok && data?.ok) {
@@ -66,7 +72,7 @@ export function NotifyForm() {
         />
         <input
           className="notify-form__trap"
-          name="company"
+          name={HONEYPOT_FIELD}
           autoComplete="off"
           tabIndex={-1}
           aria-hidden="true"
