@@ -5,7 +5,9 @@
 > [`COMPLETED.md`](COMPLETED.md).
 > Найти запись — по названию: строка индекса ниже, тело — по тому же названию в своём доме.
 
-## Открытые хвосты (55)
+## Открытые хвосты (56)
+
+- [ ] **Годы 2016, 2015 и 2013 — в строке «Источники» года публикация-источник снимков не указана, хотя снимки года сняты именно из неё (2026-12-07, раунд #1459, находка при замере).** → [pending/tri-goda-bez-publikacii-istochnika-v-stroke-istochniki.md](pending/tri-goda-bez-publikacii-istochnika-v-stroke-istochniki.md)
 
 - [ ] **Поле-ловушка уводится за экран CSS'ом, а называется `company` — то есть ровно так, как его умеет подставлять автозаполнение браузера (2026-12-07, раунд #1454, находка при замере).** → [pending/lovushka-dlya-botov-i-avtozapolnenie-brauzera.md](pending/lovushka-dlya-botov-i-avtozapolnenie-brauzera.md)
 
