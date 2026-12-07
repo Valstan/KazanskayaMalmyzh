@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import React, { useState } from 'react'
 
+import { API_ROUTES } from '../../../lib/apiRoutes'
 import { NEXT_FEST_YEAR } from '../../../lib/site'
 import { subscribeErrorMessage } from '../../../lib/notifyErrors'
 
@@ -20,7 +21,7 @@ export function NotifyForm() {
     if (state === 'sending') return
     setState('sending')
     try {
-      const res = await fetch('/api/notify/subscribe', {
+      const res = await fetch(API_ROUTES.notifySubscribe, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ email, company: trap }),

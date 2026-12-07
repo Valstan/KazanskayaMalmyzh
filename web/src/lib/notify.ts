@@ -7,6 +7,7 @@ import {
   SUBSCRIBER_TOKEN_HASH_FIELD,
   type SubscriberFields,
 } from '../fields/subscribers'
+import { API_ROUTES } from './apiRoutes'
 import { NEXT_FEST_YEAR } from './site'
 import { errorAsIs } from './errors'
 
@@ -246,10 +247,10 @@ export const clientIp = (forwardedFor: string | null): string => {
 }
 
 export const confirmUrl = (siteUrl: string, token: string): string =>
-  `${siteUrl}/api/notify/confirm?token=${token}`
+  `${siteUrl}${API_ROUTES.notifyConfirm}?token=${token}`
 
 export const unsubscribeUrl = (siteUrl: string, token: string): string =>
-  `${siteUrl}/api/notify/unsubscribe?token=${token}`
+  `${siteUrl}${API_ROUTES.notifyUnsubscribe}?token=${token}`
 
 export const buildConfirmEmail = (
   siteUrl: string,
