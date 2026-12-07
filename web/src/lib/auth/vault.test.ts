@@ -1,3 +1,5 @@
+import http from 'node:http'
+
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ESA_CLIENT_SECRET_NAME } from './secretNames'
@@ -212,5 +214,92 @@ describe('до-тяг секрета из комнаты', () => {
     })
     expect(noUrl.reason).toBe('no-vault-url')
     expect(fetchImpl).not.toHaveBeenCalled()
+  })
+})
+
+// ── Освобождение соединения в ветках отказа (промт КАРМАНА #1479) ───────────
+//
+// ⚠️ ГДЕ БЫЛА ДЫРА. HTTP не отдаёт сокет обратно в пул keep-alive, пока тело
+// ответа не прочитано, — то есть ветка отказа, вернувшаяся с непрочитанным
+// телом, оставляла соединение **занятым**. В клиенте комнаты таких веток было
+// две: 404 (grant не виден) и «не-ok» по прочему статусу.
+//
+// Замерено 07.12 (локальный сервер, 20 запросов, тело 200 КБ, счётчик
+// TCP-соединений на сервере):
+//   • было — 20 соединений (по одному на запрос), сокеты заняты;
+//   • стало — соединения единицы, пул работает.
+//
+// Правило одно на проект — `lib/discardBody.ts`. Тот же класс уже починен в
+// `lib/ingestImage.ts` (замер 02.12), но в клиенте комнаты — не был: правило
+// жило приватно в приёмнике, а второй потребитель делал то же самое, только
+// неправильно.
+
+const servers: http.Server[] = []
+
+afterEach(async () => {
+  await Promise.all(
+    servers.splice(0).map(
+      (server) =>
+        new Promise<void>((resolve) => {
+          server.close(() => resolve())
+          // Простаивающие keep-alive держат `close()` — рвём их, иначе ждать
+          // таймаута пула (лишние секунды на каждый кейс).
+          server.closeAllConnections()
+        }),
+    ),
+  )
+})
+
+/** Сервер, считающий TCP-соединения. */
+const countingServer = async (
+  handler: http.RequestListener,
+): Promise<{ url: string; connections: () => number }> => {
+  let connections = 0
+  const server = http.createServer(handler)
+  server.on('connection', () => {
+    connections++
+  })
+  servers.push(server)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (address === null || typeof address === 'string') throw new Error('порт не получен')
+  return { url: `http://127.0.0.1:${address.port}/api/secrets`, connections: () => connections }
+}
+
+describe('освобождение соединения в клиенте комнаты', () => {
+  it('отказ 404 не держит сокет — соединение переиспользуется', async () => {
+    const { url, connections } = await countingServer((_req, res) => {
+      res.writeHead(404, { 'content-type': 'application/json' })
+      res.end('x'.repeat(200_000))
+    })
+
+    for (let i = 0; i < 20; i += 1) {
+      // Кулдаун живёт в модуле (общий на процесс) — между заходами его снимаем.
+      resetVaultCooldown()
+      const result = await ensureSecret(NAME, { env: envWith({ SECRETS_VAULT_URL: url }) })
+      expect(result.reason).toBe('not-in-room')
+    }
+
+    // Было 20 соединений (тело не прочитано — сокет занят). Теперь — пул.
+    expect(connections()).toBeLessThanOrEqual(3)
+  })
+
+  it('отказ по прочему статусу — тоже не держит сокет', async () => {
+    const { url, connections } = await countingServer((_req, res) => {
+      res.writeHead(500, { 'content-type': 'application/json' })
+      res.end('x'.repeat(200_000))
+    })
+
+    for (let i = 0; i < 10; i += 1) {
+      resetVaultCooldown()
+      const result = await ensureSecret(NAME, {
+        env: envWith({ SECRETS_VAULT_URL: url }),
+        sleep: noSleep,
+      })
+      expect(result.reason).toBe('fetch-failed')
+    }
+
+    // Было 30 соединений (10 заходов × 3 попытки, тело не прочитано). Теперь — пул.
+    expect(connections()).toBeLessThanOrEqual(3)
   })
 })

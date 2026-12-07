@@ -12,7 +12,14 @@
 // ⚠️ Allowlist: принимаем ТОЛЬКО эти имена, что бы ни пришло из комнаты.
 // Якорь: новый секрет чужого выпуска в `.env.example` → добавить и сюда
 // (пара меняется вместе — свойство 2 спеки).
+//
+// ⚠️ СОЕДИНЕНИЕ ОСВОБОЖДАЕТСЯ НА ЛЮБОМ ОТКАЗЕ (промт КАРМАНА #1479, замер
+// 07.12). HTTP не отдаёт сокет обратно в пул keep-alive, пока тело ответа не
+// прочитано, — то есть ветка отказа, вернувшаяся с непрочитанным телом,
+// оставляла соединение занятым (а при трёх попытках — три занятых сокета).
+// Правило одно на проект: `lib/discardBody.ts`.
 import { errorReason } from '../errors'
+import { discardBody } from '../discardBody'
 import { ESA_CLIENT_SECRET_NAME } from './secretNames'
 
 // ⚠️ ИМЯ СЕКРЕТА ЕСА — ИЗ ВЛАДЕЛЬЦА (`lib/auth/secretNames.ts` →
@@ -149,9 +156,16 @@ export const ensureSecret = async (
       // сетевой сбой: повторять смысла нет, ответ уже получен.
       if (res.status === 404) {
         console.warn(`[secrets] ${name}: комната ответила 404 — grant не виден`)
+        // Тело ответа дочитываем и выбрасываем: иначе сокет остаётся занятым, а
+        // keep-alive не переиспользуется (общее правило — `lib/discardBody.ts`).
+        await discardBody(res)
         return nothing('not-in-room')
       }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      if (!res.ok) {
+        // То же для прочих отказов по статусу: тело не дочитано — сокет занят.
+        await discardBody(res)
+        throw new Error(`HTTP ${res.status}`)
+      }
 
       const body = (await res.json()) as { secrets?: Record<string, unknown> }
       const ignored: string[] = []
