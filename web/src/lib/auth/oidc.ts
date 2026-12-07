@@ -4,6 +4,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose'
 import type { JWTPayload } from 'jose'
 
 import { SITE_URL } from '../site'
+import { ESA_CLIENT_SECRET_LEGACY_NAME, ESA_CLIENT_SECRET_NAME } from './secretNames'
 
 // ── OIDC-клиент ЕСА (Authorization Code + PKCE) ───────────────────────────────
 //
@@ -44,8 +45,8 @@ export type EsaConfig = {
  * `lib/auth/vault.ts`). Если его нет — входа нет, и это честно: fail-closed.
  *
  * ⚠️ ИМЯ ПЕРЕМЕННОЙ — РОВНО ТО, ПОД КОТОРЫМ КОМНАТА ОТДАЁТ ЗНАЧЕНИЕ:
- * `ensureSecret('ESA_CLIENT_SECRET_KAZANSKAYA')` кладёт значение в
- * `process.env.ESA_CLIENT_SECRET_KAZANSKAYA` — под тем же именем, под которым
+ * `ensureSecret(ESA_CLIENT_SECRET_NAME)` кладёт значение в
+ * `process.env[ESA_CLIENT_SECRET_NAME]` — под тем же именем, под которым
  * ключ лежит в комнате (свойство 6 спеки: имя ключа переносится как есть).
  * Прежнее чтение `process.env.ESA_CLIENT_SECRET` — это переменная, которую
  * никто никогда не заполняет: до-тяг наполняет `..._KAZANSKAYA`, и значение
@@ -54,11 +55,16 @@ export type EsaConfig = {
  * руками. ⚠️ И это НЕ меняет проверку подписи: `client_secret` — аутентификация
  * клиента на token_endpoint, а id_token проверяется только по JWKS/RS256
  * (`verifyIdToken` ниже). Наличие секрета в окружении подпись не трогает.
+ *
+ * ⚠️ ОБА ИМЕНИ — ИЗ ВЛАДЕЛЬЦА (`lib/auth/secretNames.ts`). Раньше они были
+ * написаны руками здесь и ещё в двух модулях (`env.ts` — имя в запросе у
+ * комнаты, `vault.ts` — allowlist), и разъезд ломал вход молча: сайт цел,
+ * ошибки нет, тесты зелёные, а человек войти не может (промт КАРМАНА #1479).
  */
 export const esaConfig = (): EsaConfig | null => {
   const clientId = process.env.ESA_CLIENT_ID || ESA_CLIENT_ID
   const clientSecret =
-    process.env.ESA_CLIENT_SECRET_KAZANSKAYA || process.env.ESA_CLIENT_SECRET
+    process.env[ESA_CLIENT_SECRET_NAME] || process.env[ESA_CLIENT_SECRET_LEGACY_NAME]
   if (!clientSecret) return null
   return {
     // Без явного issuer ЕСА не выдаёт: адрес берём из окружения, а не угадываем.

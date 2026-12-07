@@ -50,13 +50,31 @@ import { relative, resolve } from 'node:path'
  * проект уже сводил к одному месту для правил проекта.
  *
  * Модуль — только для тестов: в рантайме сайта не импортируется.
+ *
+ * ⚠️ `includeTests` — ЗАЧЕМ (промт КАРМАНА #1479, замер 07.12). Обход по
+ * умолчанию тесты НЕ видит, и это правильно для большинства сторожей: правило
+ * «поле не объявляется руками» касается рантайма. Но есть правила, у которых
+ * копия живёт именно В ТЕСТЕ: имя секрета клиента ЕСА было написано руками в
+ * двух тестах (`lib/auth/vault.test.ts`, `lib/auth/esaConfig.test.ts`) — то
+ * есть тесты держали СВОИ копии контракта и проверяли не то, что в бою.
+ *
+ * Свой обход для этого писать нельзя: «как обходить проект» — правило ОДНО
+ * место, и копия обхода разъехалась бы при первой же правке (линза §3, стык
+ * 28). Поэтому обход остаётся один, а сторож, которому нужны и тесты, включает
+ * их флагом. Значение по умолчанию прежнее — для существующих сторожей
+ * ничего не меняется.
  */
-export const sourceFiles = (dir: string): string[] => {
+export const sourceFiles = (dir: string, opts: { includeTests?: boolean } = {}): string[] => {
   const out: string[] = []
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = resolve(dir, entry.name)
-    if (entry.isDirectory()) out.push(...sourceFiles(full))
-    else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) out.push(full)
+    if (entry.isDirectory()) out.push(...sourceFiles(full, opts))
+    else if (
+      /\.(ts|tsx)$/.test(entry.name) &&
+      (opts.includeTests === true || !/\.test\.tsx?$/.test(entry.name))
+    ) {
+      out.push(full)
+    }
   }
   return out
 }
@@ -363,6 +381,11 @@ const callsHelperIn = (parsed: Scan, helperName: string): boolean =>
  * про данные: тогда файл читается иначе (например, `codeOnlyOf` — без
  * строковых литералов). Раньше «как читать файл» решал каждый сторож сам, и
  * это расходилось между копиями (линза §3, стык 28).
+ *
+ * ⚠️ `includeTests` — обход видит и тесты (промт КАРМАНА #1479). Нужен тем
+ * сторожам, у которых копия правила живёт в тесте, а не в рантайме: имя
+ * секрета клиента ЕСА было написано руками в двух тестах. По умолчанию прежнее
+ * поведение — тесты не видны.
  */
 export const ruleOffenders = (
   root: string,
@@ -371,12 +394,13 @@ export const ruleOffenders = (
     allowed?: string[]
     skip?: (file: string) => boolean
     read?: (file: string) => string
+    includeTests?: boolean
   } = {},
 ): string[] => {
   const allowed = opts.allowed ?? []
   const skip = opts.skip ?? (() => false)
   const read = opts.read ?? codeOf
-  return sourceFiles(root)
+  return sourceFiles(root, { includeTests: opts.includeTests === true })
     .filter((file) => !allowed.includes(file))
     .filter((file) => !skip(file))
     .filter((file) => detect(read(file), file))
