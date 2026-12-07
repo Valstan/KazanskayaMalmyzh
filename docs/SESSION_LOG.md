@@ -23,6 +23,7 @@
 
 ## Сессии — индекс (тела в кусках `session-log/`)
 
+- **Сессия 65 (2026-12-07) — промт КАРМАНА #1448** → [session-log/session-65.md](session-log/session-65.md)
 - **Сессия 64 (2026-12-07) — промт КАРМАНА #1432** → [session-log/session-64.md](session-log/session-64.md)
 - **Сессия 62 (2026-12-06) — промт КАРМАНА #1419** → [session-log/session-62.md](session-log/session-62.md)
 - **Сессия 61 (2026-12-06) — промт КАРМАНА #1411** → [session-log/session-61.md](session-log/session-61.md)
