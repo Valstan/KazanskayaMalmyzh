@@ -237,6 +237,35 @@ describe('обход проекта', () => {
     expect(files.length).toBeGreaterThan(0)
     expect(files.some((file) => /\.test\.tsx?$/.test(file))).toBe(false)
   })
+
+  // ⚠️ ФЛАГ `includeTests` (промт КАРМАНА #1479). Обход по умолчанию тесты не
+  // видит — и это правильно для большинства сторожей («поле не объявляется
+  // руками» касается рантайма). Но есть контракты, у которых копия живёт
+  // именно в тесте: имя секрета клиента ЕСА было написано руками в двух
+  // тестах, то есть тесты проверяли не то, что в бою.
+  //
+  // Свой обход для этого писать нельзя («как обходить проект» — правило одно
+  // место, и копия обхода разъехалась бы при первой же правке), поэтому обход
+  // остаётся один, а сторож, которому нужны и тесты, включает их флагом.
+  it('с флагом обход видит и тесты — и ничего не теряет', () => {
+    const withoutTests = sourceFiles(SRC_ROOT)
+    const withTests = sourceFiles(SRC_ROOT, { includeTests: true })
+    expect(withTests.some((file) => /\.test\.tsx?$/.test(file))).toBe(true)
+    // Всё, что было видно раньше, — видно и теперь: флаг только ДОБАВЛЯЕТ.
+    expect(withoutTests.every((file) => withTests.includes(file))).toBe(true)
+  })
+
+  it('сторож с флагом ловит копию контракта и в тесте', () => {
+    // Признак, который живёт ТОЛЬКО в тестах: вызов `describe(`. По умолчанию
+    // обход тесты не видит — и копия правила, написанная в тесте, прошла бы
+    // молча; с флагом — названа.
+    const detect = (code: string) => code.includes('describe(')
+    expect(ruleOffenders(SRC_ROOT, detect)).toEqual([])
+    const withTests = ruleOffenders(SRC_ROOT, detect, { includeTests: true })
+    expect(withTests.length).toBeGreaterThan(0)
+    // Названы именно тесты — то есть обход не подхватил лишнего.
+    expect(withTests.every((file) => file.endsWith('.test.ts'))).toBe(true)
+  })
   it('путь в отчёте — со слешами на любой системе', () => {
     expect(relPath(`${SRC_ROOT}/a/b.ts`, SRC_ROOT)).toBe('a/b.ts')
   })

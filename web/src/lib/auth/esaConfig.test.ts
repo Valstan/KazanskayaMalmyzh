@@ -5,12 +5,19 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ESA_CLIENT_ID, ESA_ISSUER, ESA_REDIRECT_URI, esaConfig } from './oidc'
+import { ESA_CLIENT_SECRET_LEGACY_NAME, ESA_CLIENT_SECRET_NAME } from './secretNames'
 
 // Имя, под которым комната отдаёт значение, и имя, которое читает конфиг, —
 // это ДВА разных имени в коде, и расхождение между ними молча убивало вход:
 // `ensureSecret` наполнял `ESA_CLIENT_SECRET_KAZANSKAYA`, а конфиг читал
 // `ESA_CLIENT_SECRET` → `esaConfig()` возвращал null → «auth=unavailable».
 // Тест держит оба имени на виду (замерено 06.11 на проде).
+//
+// ⚠️ ИМЕНА — ИЗ ВЛАДЕЛЬЦА (`lib/auth/secretNames.ts`), а не свои литералы
+// (промт КАРМАНА #1479). Раньше тест подставлял окружение литералами:
+// переименование имени в бою оставляло тест зелёным (он проверял не то, что
+// в бою), а разъезд «просят = разрешают = читают» ломал вход молча. Теперь
+// тест берёт те же имена, что и рантайм, — и проверяет ровно их.
 
 describe('esaConfig', () => {
   afterEach(() => {
@@ -18,7 +25,7 @@ describe('esaConfig', () => {
   })
 
   it('читает секрет под именем, которым наполняет комната', () => {
-    vi.stubEnv('ESA_CLIENT_SECRET_KAZANSKAYA', 'value-from-room')
+    vi.stubEnv(ESA_CLIENT_SECRET_NAME, 'value-from-room')
     const cfg = esaConfig()
     expect(cfg).not.toBeNull()
     expect(cfg?.clientSecret).toBe('value-from-room')
@@ -28,21 +35,21 @@ describe('esaConfig', () => {
   })
 
   it('принимает и старое имя — оператор мог задать секрет руками', () => {
-    vi.stubEnv('ESA_CLIENT_SECRET', 'value-from-env-file')
+    vi.stubEnv(ESA_CLIENT_SECRET_LEGACY_NAME, 'value-from-env-file')
     expect(esaConfig()?.clientSecret).toBe('value-from-env-file')
   })
 
   it('имя из комнаты сильнее старого', () => {
-    vi.stubEnv('ESA_CLIENT_SECRET_KAZANSKAYA', 'value-from-room')
-    vi.stubEnv('ESA_CLIENT_SECRET', 'value-from-env-file')
+    vi.stubEnv(ESA_CLIENT_SECRET_NAME, 'value-from-room')
+    vi.stubEnv(ESA_CLIENT_SECRET_LEGACY_NAME, 'value-from-env-file')
     expect(esaConfig()?.clientSecret).toBe('value-from-room')
   })
 
   it('без секрета входа нет — fail-closed', () => {
     // Пустыми, а не «нет переменной»: на машине разработчика переменная может
     // быть задана, и тест обязан проверять контракт, а не окружение.
-    vi.stubEnv('ESA_CLIENT_SECRET_KAZANSKAYA', '')
-    vi.stubEnv('ESA_CLIENT_SECRET', '')
+    vi.stubEnv(ESA_CLIENT_SECRET_NAME, '')
+    vi.stubEnv(ESA_CLIENT_SECRET_LEGACY_NAME, '')
     expect(esaConfig()).toBeNull()
   })
 })

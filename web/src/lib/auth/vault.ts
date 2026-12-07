@@ -13,8 +13,14 @@
 // Якорь: новый секрет чужого выпуска в `.env.example` → добавить и сюда
 // (пара меняется вместе — свойство 2 спеки).
 import { errorReason } from '../errors'
+import { ESA_CLIENT_SECRET_NAME } from './secretNames'
 
-const ACCEPTED = new Set<string>(['ESA_CLIENT_SECRET_KAZANSKAYA'])
+// ⚠️ ИМЯ СЕКРЕТА ЕСА — ИЗ ВЛАДЕЛЬЦА (`lib/auth/secretNames.ts` →
+// `ESA_CLIENT_SECRET_NAME`), а не написано руками: раньше это имя жило в трёх
+// модулях (здесь — в allowlist'е, `lib/auth/env.ts` — в запросе у комнаты,
+// `lib/auth/oidc.ts` — в чтении значения), и разъезд ломал вход молча (промт
+// КАРМАНА #1479).
+const ACCEPTED = new Set<string>([ESA_CLIENT_SECRET_NAME])
 
 // Свойство 6: bootstrap-конфиг самого клиента не принимается из хранилища,
 // которому он адресуется, — иначе комната перенаправит будущие обращения на

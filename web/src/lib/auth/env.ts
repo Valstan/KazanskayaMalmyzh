@@ -1,4 +1,5 @@
 import { esaConfig, type EsaConfig } from './oidc'
+import { ESA_CLIENT_SECRET_NAME } from './secretNames'
 import { ensureSecret } from './vault'
 
 // Конфиг клиента ЕСА для рантайма.
@@ -11,6 +12,6 @@ import { ensureSecret } from './vault'
 // ⚠️ Значение в лог не попадает НИКОГДА: ensureSecret печатает только имена
 // ключей и коды ответов (ADR-0006, свойство 7).
 export const esaEnv = async (): Promise<EsaConfig | null> => {
-  await ensureSecret('ESA_CLIENT_SECRET_KAZANSKAYA')
+  await ensureSecret(ESA_CLIENT_SECRET_NAME)
   return esaConfig()
 }

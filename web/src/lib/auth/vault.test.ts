@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { ESA_CLIENT_SECRET_NAME } from './secretNames'
 import { ensureSecret, resetVaultCooldown } from './vault'
 
 // Клиент комнаты КАРМАНа (`lib/auth/vault.ts`) — единственный путь, которым
@@ -9,8 +10,14 @@ import { ensureSecret, resetVaultCooldown } from './vault'
 // когда повторять, а когда не долбить.
 //
 // Все проверки — на подставных `fetch`/`sleep`/`now`: ни сети, ни таймеров.
+//
+// ⚠️ ИМЯ СЕКРЕТА — ИЗ ВЛАДЕЛЬЦА (`lib/auth/secretNames.ts`), а не свой литерал
+// (промт КАРМАНА #1479). Раньше тест держал СВОЮ копию имени: переименование
+// имени в бою оставляло тест зелёным, а allowlist, из которого берётся имя в
+// бою, и имя, которое читает конфиг клиента, разъезжались — то есть тест
+// проверял не то, что в бою.
 
-const NAME = 'ESA_CLIENT_SECRET_KAZANSKAYA'
+const NAME = ESA_CLIENT_SECRET_NAME
 const VAULT = 'https://vault.example/api/secrets'
 
 /** Ответ комнаты: 200 и карта секретов. */
