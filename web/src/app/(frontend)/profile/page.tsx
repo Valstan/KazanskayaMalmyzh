@@ -6,6 +6,7 @@ import config from '@payload-config'
 
 import { Hero } from '../_components/Hero'
 import { ProfileFacts, type ProfileFactView } from './_components/ProfileFacts'
+import { API_ROUTES, esaLoginUrl } from '../../../lib/apiRoutes'
 import { publicProfile, readSessionFromRequest } from '../../../lib/auth/session'
 import { FACT_KEYS, FACT_SPECS, factProvenanceLabel, factValueLabel, type FactSpec } from '../../../lib/facts'
 import { loadFacts } from '../../../lib/profile'
@@ -67,11 +68,12 @@ export default async function ProfilePage({
               обращении.
             </p>
             <p>
-              {/* eslint-disable-next-line @next/next/no-html-link-for-pages --
-              Это не страница, а API-маршрут: он ставит транзакционную cookie и
+              {/* Это не страница, а API-маршрут: он ставит транзакционную cookie и
               уводит на ЕСА. `<Link>` здесь неверен — он ходит по нему из клиента
-              и получил бы JSON вместо перехода. */}
-              <a className="btn btn--gold" href="/api/auth/esa/login?next=/profile">
+              и получил бы JSON вместо перехода. Правило eslint «не `<a>` на
+              страницу» этот адрес не разбирает: он приходит из владельца
+              (`lib/apiRoutes.ts`), то есть статически правило его не видит. */}
+              <a className="btn btn--gold" href={esaLoginUrl('/profile')}>
                 Войти
               </a>
             </p>
@@ -123,10 +125,9 @@ export default async function ProfilePage({
             Малмыжа» — храним только то, что вы сами указали здесь, и идентификатор входа.
           </p>
           <p>
-            {/* eslint-disable-next-line @next/next/no-html-link-for-pages --
-            Выход — API-маршрут с редиректом на end_session ЕСА: клиентский
+            {/* Выход — API-маршрут с редиректом на end_session ЕСА: клиентский
             переход здесь не устроит (нужен настоящий уход со страницы). */}
-            <a className="btn" href="/api/auth/esa/logout">
+            <a className="btn" href={API_ROUTES.esaLogout}>
               Выйти
             </a>
           </p>

@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation'
 import React, { useState } from 'react'
 
+import { API_ROUTES } from '../../../../lib/apiRoutes'
 import { missingFactKeys, type FactSpec } from '../../../../lib/facts'
 import { deleteProfileOutcome } from '../../../../lib/profile'
 
@@ -119,7 +120,7 @@ export function ProfileFacts({
     if (state === 'saving') return
     setState('saving')
     try {
-      const res = await fetch('/api/profile/facts', {
+      const res = await fetch(API_ROUTES.profileFacts, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ key, value }),
@@ -144,7 +145,7 @@ export function ProfileFacts({
     if (!window.confirm('Удалить профиль вместе с указанными данными? Это необратимо.')) return
     setState('saving')
     try {
-      const res = await fetch('/api/profile/delete', { method: 'POST' })
+      const res = await fetch(API_ROUTES.profileDelete, { method: 'POST' })
       // Ответ сервера ОБЯЗАТЕЛЕН: раньше он не проверялся, и отказ (401 или 500)
       // выглядел на странице как «профиль удалён» — а данные оставались.
       const outcome = deleteProfileOutcome(res.status)

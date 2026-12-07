@@ -222,6 +222,20 @@ describe('buildConfirmEmail', () => {
     expect(text).toContain('Письмо будет одно')
     expect(text).toContain('7 дней')
   })
+
+  // ⚠️ ПОБАЙТНАЯ СВЕРКА «СТАРОЕ vs НОВОЕ» (промт КАРМАНА #1448). Адреса ссылок
+  // в письме теперь берутся из владельца (`lib/apiRoutes.ts`), а прежде были
+  // написаны руками. Это единственные адреса, которые уходят ЖИВОМУ
+  // человеку: опечатка здесь ломает подтверждение подписки молча (письмо
+  // приходит, ссылка ведёт в никуда), поэтому адрес закреплён посимвольно.
+  it('ссылки в письме — символ в символ как прежде', () => {
+    expect(confirmUrl('https://example.invalid', 'abc123')).toBe(
+      'https://example.invalid/api/notify/confirm?token=abc123',
+    )
+    expect(unsubscribeUrl('https://example.invalid', 'abc123')).toBe(
+      'https://example.invalid/api/notify/unsubscribe?token=abc123',
+    )
+  })
 })
 
 describe('страница ответа на ссылку из письма', () => {

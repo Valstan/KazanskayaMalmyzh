@@ -5,7 +5,9 @@
 > [`COMPLETED.md`](COMPLETED.md).
 > Найти запись — по названию: строка индекса ниже, тело — по тому же названию в своём доме.
 
-## Открытые хвосты (53)
+## Открытые хвосты (54)
+
+- [ ] **`VisitorServerFields` в `web/src/fields/visitors.ts` — экспорт без единого использования (2026-12-07, раунд #1448, находка при замере).** → [pending/eksport-visitorserverfields-v-web-src-fields-visitors-ts.md](pending/eksport-visitorserverfields-v-web-src-fields-visitors-ts.md)
 
 - [ ] **Тот же паттерн «второго пути импорта» — в трёх модулях, где обещание слабее (2026-12-05, раунд #1385, находка при замере).** → [pending/tot-zhe-pattern-vtorogo-puti-importa-v-treh.md](pending/tot-zhe-pattern-vtorogo-puti-importa-v-treh.md)
 - [ ] **У поля слага (`fields/slug.ts` → `slugField()`) — НЕТ сторожа «объявлено руками» (2026-12-05, раунд #1357, находка при замере).** → [pending/u-polya-slaga-fields-slug-ts-slugfield-net-storozha.md](pending/u-polya-slaga-fields-slug-ts-slugfield-net-storozha.md)
