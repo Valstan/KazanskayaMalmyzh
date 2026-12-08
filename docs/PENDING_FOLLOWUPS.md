@@ -5,7 +5,9 @@
 > [`COMPLETED.md`](COMPLETED.md).
 > Найти запись — по названию: строка индекса ниже, тело — по тому же названию в своём доме.
 
-## Открытые хвосты (56)
+## Открытые хвосты (57)
+
+- [ ] **Ячейка индекса разборов по раунду #1419 разорвана на две физические строки — в markdown-таблице такая ячейка перестаёт быть частью таблицы (2026-12-08, раунд #1479, находка при закрытии нити).** → [pending/raskol-yaacheyki-indeksa-razborov-1419.md](pending/raskol-yaacheyki-indeksa-razborov-1419.md)
 
 - [ ] **Годы 2016, 2015 и 2013 — в строке «Источники» года публикация-источник снимков не указана, хотя снимки года сняты именно из неё (2026-12-07, раунд #1459, находка при замере).** → [pending/tri-goda-bez-publikacii-istochnika-v-stroke-istochniki.md](pending/tri-goda-bez-publikacii-istochnika-v-stroke-istochniki.md)
 
