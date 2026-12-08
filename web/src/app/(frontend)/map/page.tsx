@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Image from 'next/image'
 
+import { decorPath } from '../../../lib/decorPhotos'
 import { findGlobal, findPublishedEvents } from '../../../lib/published'
 import { mapPointPublicLabel } from '../../../lib/mapPoints'
 import { FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_NOTE, FEST_DATE_SHORT, FEST_DATE_YEAR } from '../../../lib/site'
@@ -39,7 +40,7 @@ export default async function MapPage() {
   return (
     <main className="page page--inner page--map">
       <Hero
-        image="malmyzh-street"
+        image="malmyzh-street.jpg"
         kicker="Где что"
         title="Карта праздника"
         subtitle="Площадки, сцены и маршрут шествия"
@@ -131,7 +132,7 @@ export default async function MapPage() {
           </p>
           <figure className="figure content-guide">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/decor/guides/map.webp" alt="Скоморох показывает гостям маршрут по Малмыжу" loading="lazy" />
+            <img src={decorPath('guides/map.webp')} alt="Скоморох показывает гостям маршрут по Малмыжу" loading="lazy" />
             <figcaption>Скоморох подсказывает: все главные площадки находятся в центре и доступны пешком.</figcaption>
           </figure>
           <div className="notice notice--important">

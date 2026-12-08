@@ -29,7 +29,7 @@ export default async function GalleryPage() {
   return (
     <main className="page page--inner page--gallery">
       <Hero
-        image="carousel"
+        image="carousel.jpg"
         kicker="Фото и видео"
         title="Галерея"
         subtitle="Праздник в лицах и красках"

@@ -2,6 +2,7 @@
 
 import React, { useMemo } from 'react'
 
+import { decorPath } from '../../../lib/decorPhotos'
 import { eventInterval, formatMoscowTime, parseDateMs } from '../../../lib/datetime'
 import type { FestivalEventItem } from '../../../lib/festivalEvent'
 
@@ -27,24 +28,24 @@ function visualForEvent(event: FestivalEventItem): EventVisual {
   const text = [event.title, event.summary, venueLabelOf(event)].filter(Boolean).join(' ').toLocaleLowerCase('ru')
 
   if (text.includes('фейерверк') || text.includes('дискотек') || text.includes('неонов')) {
-    return { src: '/decor/fireworks.jpg', alt: 'Фейерверк над вечерним праздником' }
+    return { src: decorPath('fireworks.jpg'), alt: 'Фейерверк над вечерним праздником' }
   }
   if (text.includes('танц')) {
-    return { src: '/decor/hero-fair.jpg', alt: 'Народный танец на празднике' }
+    return { src: decorPath('hero-fair.jpg'), alt: 'Народный танец на празднике' }
   }
   if (text.includes('куштымаш') || text.includes('этно') || text.includes('националь')) {
-    return { src: '/decor/mari-ensemble.jpg', alt: 'Фольклорный ансамбль в национальных костюмах' }
+    return { src: decorPath('mari-ensemble.jpg'), alt: 'Фольклорный ансамбль в национальных костюмах' }
   }
   if (text.includes('мастер') || text.includes('ремес')) {
-    return { src: '/decor/guides/crafts.webp', alt: 'Скоморох приглашает в Город мастеров' }
+    return { src: decorPath('guides/crafts.webp'), alt: 'Скоморох приглашает в Город мастеров' }
   }
   if (text.includes('шеств') || text.includes('карнавал')) {
-    return { src: '/decor/oa-03.jpg', alt: 'Костюмированное шествие Ярмарки Казанской' }
+    return { src: decorPath('oa-03.jpg'), alt: 'Костюмированное шествие Ярмарки Казанской' }
   }
   if (text.includes('открыт') || text.includes('стадион') || text.includes('концерт')) {
-    return { src: '/decor/oa-05.jpg', alt: 'Открытие Ярмарки Казанской на главной сцене' }
+    return { src: decorPath('oa-05.jpg'), alt: 'Открытие Ярмарки Казанской на главной сцене' }
   }
-  return { src: '/decor/guides/program.webp', alt: 'Скоморох показывает программу праздника' }
+  return { src: decorPath('guides/program.webp'), alt: 'Скоморох показывает программу праздника' }
 }
 
 // Время и разбор даты — из `lib/datetime.ts`: раньше здесь стояли свои копии

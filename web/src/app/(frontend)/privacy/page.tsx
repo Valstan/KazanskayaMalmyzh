@@ -32,7 +32,7 @@ const METRIKA_ID = process.env.NEXT_PUBLIC_YM_ID
 export default function PrivacyPage() {
   return (
     <main className="page page--inner page--privacy">
-      <Hero image="malmyzh-street" kicker="Уведомление" title="Конфиденциальность" decor="merchant" />
+      <Hero image="malmyzh-street.jpg" kicker="Уведомление" title="Конфиденциальность" decor="merchant" />
 
       <div className="wrap page-shell">
         <div className="flourish" aria-hidden />

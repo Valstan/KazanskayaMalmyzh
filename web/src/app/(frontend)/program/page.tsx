@@ -4,6 +4,7 @@ import { festivalJsonLd, jsonLdScript, programFaq, programFaqJsonLd } from '../.
 import { findPublishedEvents } from '../../../lib/published'
 import type { FestivalEventItem } from '../../../lib/festivalEvent'
 import { FEST_AFISHA_SOURCE_URL, FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_NOTE, FEST_DATE_SHORT, FEST_DATE_YEAR, FEST_THEME } from '../../../lib/site'
+import { decorPath } from '../../../lib/decorPhotos'
 import { Hero, Figure } from '../_components/Hero'
 import { CancelPlate } from '../_components/CancelNotice'
 import { ProgramLive } from '../_components/ProgramLive'
@@ -39,7 +40,7 @@ export default async function ProgramPage() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(programFaqJsonLd) }} />
 
       <Hero
-        image="hero-fair"
+        image="hero-fair.jpg"
         kicker={FEST_CANCELLED ? `${FEST_DATE_SHORT} — отменено` : FEST_DATE_SHORT}
         title="Программа праздника"
         subtitle={
@@ -89,7 +90,7 @@ export default async function ProgramPage() {
               </li>
             </ul>
             <Figure
-              image="fireworks"
+              image="fireworks.jpg"
               alt="Праздничный фейерверк в ночном небе"
               caption="Финал праздника — фейерверк над Малмыжем"
             />
@@ -108,7 +109,7 @@ export default async function ProgramPage() {
           <figure className="poster">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src="/decor/afisha-2026.jpg"
+              src={decorPath('afisha-2026.jpg')}
               alt="Официальная афиша Ярмарки Казанской — 25 июля 2026, Малмыж: программа праздника от «Города мастеров» до ночной дискотеки"
               width={853}
               height={1280}

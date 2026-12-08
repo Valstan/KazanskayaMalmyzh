@@ -46,7 +46,7 @@ export default async function ProfilePage({
   if (!session) {
     return (
       <main className="page page--inner">
-        <Hero image="malmyzh-street" kicker="Профиль" title="Мой профиль" decor="merchant" />
+        <Hero image="malmyzh-street.jpg" kicker="Профиль" title="Мой профиль" decor="merchant" />
         <div className="wrap page-shell">
           <div className="flourish" aria-hidden />
           <section className="section section--tight">
@@ -114,7 +114,7 @@ export default async function ProfilePage({
 
   return (
     <main className="page page--inner">
-      <Hero image="malmyzh-street" kicker="Профиль" title="Мой профиль" decor="merchant" />
+      <Hero image="malmyzh-street.jpg" kicker="Профиль" title="Мой профиль" decor="merchant" />
       <div className="wrap page-shell">
         <div className="flourish" aria-hidden />
 

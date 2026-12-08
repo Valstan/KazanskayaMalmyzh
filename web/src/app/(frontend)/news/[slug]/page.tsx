@@ -70,7 +70,7 @@ export default async function PostPage({ params }: Args) {
 
   return (
     <main className="page page--inner page--news page--post">
-      <Hero image="malmyzh-lavka" kicker="Новости" title={post.title} decor="chronicle">
+      <Hero image="malmyzh-lavka.jpg" kicker="Новости" title={post.title} decor="chronicle">
         <p className="post__meta">
           {/* Дата материала — общий компонент (`_components/PostDate.tsx`): правило
               показа и разметка — одни и те же, что и в ленте (промт КАРМАНА

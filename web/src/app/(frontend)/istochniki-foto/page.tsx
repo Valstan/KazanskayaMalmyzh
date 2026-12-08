@@ -20,7 +20,7 @@ export const metadata: Metadata = {
 export default function CreditsPage() {
   return (
     <main className="page page--inner page--sources">
-      <Hero image="malmyzh-lavka" kicker="Атрибуция" title="Источники фотографий" decor="merchant" />
+      <Hero image="malmyzh-lavka.jpg" kicker="Атрибуция" title="Источники фотографий" decor="merchant" />
 
       <div className="wrap page-shell">
         <div className="flourish" aria-hidden />
@@ -34,7 +34,7 @@ export default function CreditsPage() {
 
           <ul className="credits-list">
             {IMAGE_CREDITS.map((c) => (
-              <li key={c.slug}>
+              <li key={c.file}>
                 <span className="c-title">{c.title}</span>
                 <span className="c-meta">
                   Автор: {c.author} ·{' '}
