@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 
+import { yearPhotoPath } from '../../../lib/decorPhotos'
 import { YEARS, yearsIndexDescription, yearsWithPage } from '../../../lib/years'
 import { Hero } from '../_components/Hero'
 
@@ -19,7 +20,7 @@ export default function YearsPage() {
   return (
     <main className="page page--inner page--years">
       <Hero
-        image="oa-01"
+        image="oa-01.jpg"
         kicker="Архив"
         title="Как это было"
         subtitle="Летопись карнавала по годам"
@@ -44,7 +45,7 @@ export default function YearsPage() {
                 <>
                   {thumb ? (
                     /* eslint-disable-next-line @next/next/no-img-element */
-                    <img className="year-card__thumb" src={`/years/${thumb.src}.jpg`} alt={thumb.alt} loading="lazy" />
+                    <img className="year-card__thumb" src={yearPhotoPath(thumb.src)} alt={thumb.alt} loading="lazy" />
                   ) : (
                     /* Год без фото: орнаментальная заставка вместо дыры (спека §4) */
                     <div className="year-card__ph" aria-hidden>

@@ -3,6 +3,7 @@ import Link from 'next/link'
 import React from 'react'
 import { Yeseva_One, Nunito_Sans, PT_Sans } from 'next/font/google'
 
+import { decorPath } from '../../lib/decorPhotos'
 import { SITE_URL, SITE_NAME, FEST_DATE_HUMAN, FEST_DATE_HUMAN_PREP, FEST_DATE_SHORT, FEST_DATE_WEEKDAY, FEST_CANCELLED, NEXT_FEST_YEAR, ORG_PHONE_CARNIVAL, ORG_PHONE_TRADE } from '../../lib/site'
 import { CancelBanner } from './_components/CancelNotice'
 import { Metrika } from './_components/Metrika'
@@ -44,7 +45,7 @@ export const metadata: Metadata = {
     // og:image не было вовсе — репосты уходили слепыми (вскрытие 08.10).
     // Берём вневременное шествие у собора, а не афишу с несостоявшейся датой.
     // twitter:image Next доклеит сам из openGraph.images.
-    images: [{ url: '/decor/oa-03.jpg' }],
+    images: [{ url: decorPath('oa-03.jpg') }],
   },
 }
 
@@ -56,7 +57,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <div className="wrap site-header__inner">
             <Link href="/" className="brand" aria-label="Ярмарка Казанская — на главную">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img className="brand__logo" src="/decor/logo.png" alt="" width={44} height={54} />
+              <img className="brand__logo" src={decorPath('logo.png')} alt="" width={44} height={54} />
               <span className="brand__text">Ярмарка&nbsp;Казанская</span>
             </Link>
             <SiteNav />
@@ -72,7 +73,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <div className="ornament ornament--gold" aria-hidden />
           <div className="wrap site-footer__inner">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img className="site-footer__logo" src="/decor/logo.png" alt="Логотип Ярмарки Казанской" width={96} height={118} />
+            <img className="site-footer__logo" src={decorPath('logo.png')} alt="Логотип Ярмарки Казанской" width={96} height={118} />
             <p className="site-footer__brand">Ярмарка&nbsp;Казанская</p>
             <p>
               {FEST_CANCELLED ? (

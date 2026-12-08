@@ -17,7 +17,7 @@ export default function HistoryPage() {
   return (
     <main className="page page--inner page--history">
       <Hero
-        image="malmyzh-cathedral"
+        image="malmyzh-cathedral.jpg"
         kicker="История"
         title="Ярмарка и город"
         subtitle="Малмыж с 1584 года"
@@ -36,14 +36,14 @@ export default function HistoryPage() {
             уезд, а с 1780 года стал уездным городом Вятского наместничества.
           </p>
           <Figure
-            image="malmyzh-street"
+            image="malmyzh-street.jpg"
             alt="Историческая застройка центра Малмыжа"
             caption="Старинные дома в центре Малмыжа сохраняют облик уездного торгового города"
           />
 
           <h2>Сибирский тракт и купеческий век</h2>
           <Figure
-            image="malmyzh-lavka"
+            image="malmyzh-lavka.jpg"
             alt="Купеческая лавка XIX века в Малмыже"
             caption="Купеческая лавка XIX века на улице Комсомольской — из тех, что кормили ярмарку"
             float
@@ -64,7 +64,7 @@ export default function HistoryPage() {
 
           <h2>Четыре народа</h2>
           <Figure
-            image="mari-ensemble"
+            image="mari-ensemble.jpg"
             alt="Марийский фольклорный ансамбль в национальных костюмах"
             caption="Марийский фольклорный ансамбль — один из четырёх народов, встречающихся на ярмарке"
           />
@@ -76,7 +76,7 @@ export default function HistoryPage() {
 
           <h2>Ярмарка сегодня</h2>
           <Figure
-            image="oa-03"
+            image="oa-03.jpg"
             alt="Костюмированное шествие Ярмарки Казанской у Богоявленского собора"
             caption="Карнавальное шествие в историческом центре · фотоархив оргкомитета Ярмарки Казанской"
             float

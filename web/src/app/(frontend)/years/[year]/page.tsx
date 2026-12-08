@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import { decorPath, yearPhotoPath } from '../../../../lib/decorPhotos'
 import { YEARS, getYearInfo, yearsWithPage } from '../../../../lib/years'
 import { Hero } from '../../_components/Hero'
 
@@ -35,7 +36,7 @@ export default async function YearPage({ params }: { params: Promise<{ year: str
   return (
     <main className="page page--inner page--years page--year">
       <Hero
-        image={info.heroImage ?? 'oa-01'}
+        image={info.heroImage ?? 'oa-01.jpg'}
         kicker={info.date ? `${info.date} ${info.year}` : String(info.year)}
         title={info.theme}
         subtitle={info.note}
@@ -65,7 +66,7 @@ export default async function YearPage({ params }: { params: Promise<{ year: str
           {info.photos.map((ph) => (
             <figure className="figure" key={ph.src}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={`/years/${ph.src}.jpg`} alt={ph.alt} loading="lazy" />
+              <img src={yearPhotoPath(ph.src)} alt={ph.alt} loading="lazy" />
               <figcaption>
                 {ph.caption ? `${ph.caption} · ` : ''}
                 {ph.credit.url ? (
@@ -82,7 +83,7 @@ export default async function YearPage({ params }: { params: Promise<{ year: str
           {info.photos.length === 0 ? (
             <figure className="figure content-guide">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/decor/guides/years.webp" alt="Скоморох листает летопись Ярмарки Казанской" loading="lazy" />
+              <img src={decorPath('guides/years.webp')} alt="Скоморох листает летопись Ярмарки Казанской" loading="lazy" />
               <figcaption>
                 Фотографии этого года пока не найдены — Скоморох бережёт место для будущего пополнения летописи.
               </figcaption>

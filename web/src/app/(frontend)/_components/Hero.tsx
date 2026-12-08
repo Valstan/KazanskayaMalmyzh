@@ -1,5 +1,8 @@
+import type { ReactNode } from 'react'
 import Link from 'next/link'
 import React from 'react'
+
+import { decorPath, type DecorFile } from '../../../lib/decorPhotos'
 
 // Шапки страниц (лубок-редизайн, спека design/inbox/19июля2026).
 // HomeHero — первый экран главной: «сначала информация, потом эмоция» —
@@ -24,8 +27,8 @@ function PhotoCreditLink() {
   )
 }
 
-export function HomeHero({ image, children }: { image: string; children?: React.ReactNode }) {
-  const bg = `url(/decor/${image}.jpg)`
+export function HomeHero({ image, children }: { image: DecorFile; children?: ReactNode }) {
+  const bg = `url(${decorPath(image)})`
   return (
     <section className="hero hero--home" style={{ backgroundImage: bg }}>
       {/* Мобайл: та же фотография отдельной полосой над светлой панелью */}
@@ -46,15 +49,15 @@ export function Hero({
   decor = 'merchant',
   children,
 }: {
-  image: string
+  image: DecorFile
   kicker?: string
   title: string
   subtitle?: string
   decor?: 'merchant' | 'program' | 'map' | 'gallery' | 'chronicle'
-  children?: React.ReactNode
+  children?: ReactNode
 }) {
   return (
-    <section className={`hero hero--page hero--${decor}`} style={{ backgroundImage: `url(/decor/${image}.jpg)` }}>
+    <section className={`hero hero--page hero--${decor}`} style={{ backgroundImage: `url(${decorPath(image)})` }}>
       <div className="hero__folk-border" aria-hidden />
       <div className="hero__inner">
         {kicker ? <p className="kicker">{kicker}</p> : null}
@@ -74,7 +77,7 @@ export function Figure({
   caption,
   float,
 }: {
-  image: string
+  image: DecorFile
   alt: string
   caption?: string
   float?: boolean
@@ -84,7 +87,7 @@ export function Figure({
       {/* Статический ассет — обычный <img> (не next/image): без оптимизации-рантайма,
           уже сжат sharp при сборке набора. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={`/decor/${image}.jpg`} alt={alt} loading="lazy" />
+      <img src={decorPath(image)} alt={alt} loading="lazy" />
       {caption ? <figcaption>{caption}</figcaption> : null}
     </figure>
   )

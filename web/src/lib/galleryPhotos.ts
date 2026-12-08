@@ -1,3 +1,4 @@
+import { decorPath, yearPhotoPath, type DecorFile } from './decorPhotos'
 import { GALLERY_ATTRIBUTION } from './site'
 import { YEARS, type YearPhoto } from './years'
 
@@ -94,7 +95,7 @@ const STORIES_RAW: { slug: string; title: string; lead: string; refs: StoryRef[]
 function resolveRef(ref: StoryRef): StoryPhoto | null {
   if ('oa' in ref) {
     return {
-      src: `/decor/${ref.oa}.jpg`,
+      src: decorPath(`${ref.oa}.jpg` as DecorFile),
       alt: ref.caption,
       caption: ref.caption,
       year: ref.year,
@@ -104,7 +105,7 @@ function resolveRef(ref: StoryRef): StoryPhoto | null {
   const photo = YEARS.find((y) => y.year === ref.year)?.photos.find((p) => p.src === ref.src)
   if (!photo) return null
   return {
-    src: `/years/${photo.src}.jpg`,
+    src: yearPhotoPath(photo.src),
     alt: photo.alt,
     caption: photo.caption ?? photo.alt,
     year: ref.year,

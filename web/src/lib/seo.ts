@@ -15,6 +15,7 @@ import {
 
 import { eventInterval, nextDayIso } from './datetime'
 import type { FestivalEvent } from './festivalEvent'
+import { decorPath } from './decorPhotos'
 import { venueNameOf } from './venues'
 
 // SEO/GEO-пакет #051: JSON-LD праздника. Один источник для главной и /program,
@@ -109,7 +110,7 @@ export function festivalJsonLd(subEvents: FestivalEvent[] = []) {
     eventStatus: FEST_CANCELLED ? 'https://schema.org/EventCancelled' : 'https://schema.org/EventScheduled',
     eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
     location: PLACE,
-    image: [`${SITE_URL}/decor/afisha-2026.jpg`, `${SITE_URL}/decor/logo.png`],
+    image: [`${SITE_URL}${decorPath('afisha-2026.jpg')}`, `${SITE_URL}${decorPath('logo.png')}`],
     description: FEST_CANCELLED ? `${FEST_CANCEL_LEAD} ${FEST_CANCEL_NOTE} ${DESCRIPTION}` : DESCRIPTION,
     url: SITE_URL,
     // «Бесплатный вход» — это то же самое утверждение, что и `offers` с ценой

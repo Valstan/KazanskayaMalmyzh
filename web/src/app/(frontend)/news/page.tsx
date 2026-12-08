@@ -19,7 +19,7 @@ export default async function NewsPage() {
   const posts = await findPublishedPosts()
   return (
     <main className="page page--inner page--news">
-      <Hero image="malmyzh-lavka" kicker="Что нового" title="Новости" subtitle="Праздник и район — из первых рук" decor="chronicle" />
+      <Hero image="malmyzh-lavka.jpg" kicker="Что нового" title="Новости" subtitle="Праздник и район — из первых рук" decor="chronicle" />
       <div className="wrap page-shell">
         <div className="flourish" aria-hidden />
         <section className="section section--tight">

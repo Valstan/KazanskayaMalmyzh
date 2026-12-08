@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 
 import { festivalJsonLd, jsonLdScript } from '../../lib/seo'
+import { decorPath, yearPhotoPath } from '../../lib/decorPhotos'
 import { FEST_DATE_YEAR, NEXT_FEST_YEAR } from '../../lib/site'
 import { HomeHero } from './_components/Hero'
 import { NotifyForm } from './_components/NotifyForm'
@@ -19,17 +20,17 @@ const eventJsonLd = festivalJsonLd()
 
 const fairMemories = [
   {
-    image: '/decor/oa-03.jpg',
+    image: decorPath('oa-03.jpg'),
     alt: 'Костюмированное шествие Ярмарки Казанской у Богоявленского собора',
     caption: 'Карнавальное шествие — главная визитная карточка ярмарки',
   },
   {
-    image: '/years/y2024-2.jpg',
+    image: yearPhotoPath('y2024-2'),
     alt: 'Гости и участники Ярмарки Казанской 2024 года',
     caption: 'Встреча земляков, соседей и гостей из других районов',
   },
   {
-    image: '/decor/oa-06.jpg',
+    image: decorPath('oa-06.jpg'),
     alt: 'Концерт на главной сцене Ярмарки Казанской',
     caption: 'Музыка, костюмы и ощущение, что весь город стал одной большой сценой',
   },
@@ -37,25 +38,25 @@ const fairMemories = [
 
 const districtPlaces = [
   {
-    image: '/decor/malmyzh-cathedral.jpg',
+    image: decorPath('malmyzh-cathedral.jpg'),
     alt: 'Богоявленский собор в Малмыже',
     title: 'Исторический Малмыж',
     text: 'Богоявленский собор, старые улицы, купеческие дома, Сибирский тракт и Болтушина гора собираются в неторопливую пешую прогулку.',
   },
   {
-    image: '/decor/vyatka-bank.jpg',
+    image: decorPath('vyatka-bank.jpg'),
     alt: 'Летний берег реки Вятки в Малмыжском районе',
     title: 'Берега Вятки',
     text: 'Юг Кировской области — это вода, высокое небо, поля и леса. Здесь хорошо оставить в расписании время не на «объект», а просто на тишину и свежий воздух.',
   },
   {
-    image: '/decor/kurya-backwater.jpg',
+    image: decorPath('kurya-backwater.jpg'),
     alt: 'Затон Курья с кувшинками в Малмыжском районе',
     title: 'Затоны и лесные дороги',
     text: 'Затон Курья показывает другой темп района: кувшинки, камыши и лес у воды. Для загородных мест лучше заранее уточнять подъезд и состояние дороги.',
   },
   {
-    image: '/decor/mitrofanovskaya-church.jpg',
+    image: decorPath('mitrofanovskaya-church.jpg'),
     alt: 'Митрофановская церковь в Малмыже',
     title: 'Тихая архитектура',
     text: 'Митрофановская церковь и историческая застройка напоминают: Малмыж интересен не только в один шумный день, но и в обычное летнее утро.',
@@ -67,9 +68,9 @@ export default function HomePage() {
     <main className="page page--home">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(eventJsonLd) }} />
 
-      <HomeHero image="oa-02">
+      <HomeHero image="oa-02.jpg">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="hero__logo" src="/decor/logo.png" alt="Логотип Ярмарки Казанской" width={104} height={128} />
+        <img className="hero__logo" src={decorPath('logo.png')} alt="Логотип Ярмарки Казанской" width={104} height={128} />
         <p className="kicker">Малмыж · вспоминаем ярмарку · ждём {NEXT_FEST_YEAR} год</p>
         <h1>Ярмарка живёт в памяти. И ждёт нового лета.</h1>
         <p className="hero__meta hero__meta--future">
@@ -88,7 +89,7 @@ export default function HomePage() {
         </div>
         <figure className="fair-guide fair-guide--hero">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/decor/guides/years.webp" alt="Скоморох-летописец с фотографиями прошлых ярмарок" />
+          <img src={decorPath('guides/years.webp')} alt="Скоморох-летописец с фотографиями прошлых ярмарок" />
           <figcaption>Пока нет новой афиши — откроем старые альбомы.</figcaption>
         </figure>
       </HomeHero>
@@ -170,7 +171,7 @@ export default function HomePage() {
         </section>
       </div>
 
-      <section className="photoband photoband--future" style={{ backgroundImage: 'url(/decor/kurya-backwater.jpg)' }}>
+      <section className="photoband photoband--future" style={{ backgroundImage: `url(${decorPath('kurya-backwater.jpg')})` }}>
         <div className="photoband__inner">
           <p className="kicker">Лето {NEXT_FEST_YEAR} — в планы</p>
           <h2>Приезжайте за праздником. Оставайтесь ради Малмыжа.</h2>
