@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
-import { RichText, safeHref, vkEmbedUrl } from './RichText'
+import { inlineMediaIds, RichText, safeHref, vkEmbedUrl } from './RichText'
 
 // Рендер ссылки в тексте поста — правило схемы URL.
 //
@@ -88,6 +88,89 @@ describe('RichText — ссылка в тексте', () => {
     const html = linkHtml('https://example.com/?u=vk.com/video1_2')
     expect(html).not.toContain('<iframe')
     expect(html).toContain('href="https://example.com/?u=vk.com/video1_2"')
+  })
+
+  // ⚠️ ПУСТОЙ АДРЕС (промт КАРМАНА #1459, замер 09.12). Раньше стояло
+  // `String(fields.url ?? '#')`: `??` не ловит пустую строку, а `sanitizeUrl('')`
+  // отдаёт ПУСТУЮ строку — то есть в `href` попадало `href=""`. Браузер понимает
+  // пустой `href` как адрес ТЕКУЩЕЙ страницы, то есть клик по ссылке просто
+  // перезагружал страницу, а задуманный запасной `#` не срабатывал никогда.
+  //
+  // Пустой адрес — не гипотеза: импорт DOM в Payload отдаёт
+  // `url: domNode.getAttribute('href') ?? ''`, то есть очищенная ссылка
+  // приходит пустой строкой.
+  it('пустой адрес ссылки — «#», а не адрес текущей страницы', () => {
+    const html = linkHtml('')
+    expect(html).toContain('href="#"')
+    expect(html).not.toContain('href=""')
+  })
+
+  it('адрес из одних пробелов — тоже «#»', () => {
+    const html = linkHtml('   ')
+    expect(html).toContain('href="#"')
+    expect(html).not.toContain('href=""')
+  })
+})
+
+// ── Картинка в тексте: рендерер и правило сетки согласованы (#1459) ───────────
+//
+// ⚠️ ГДЕ БЫЛА ДЫРА (замер 09.12). Правило сетки («в сетке — то, чего ещё не было
+// показано», `lib/posts.ts` → `postGalleryPhotos`) опирается на `inlineMediaIds` —
+// список снимков В ТЕКСТЕ, а он обходит дерево ВГЛУБЬ: узел `upload` может
+// лежать внутри абзаца, списка или колонки.
+//
+// А рендерер рисовал `upload` ТОЛЬКО на верхнем уровне: вложенный узел попадал
+// в ветку «прочее» и не рисовался вовсе. То есть снимок не показывался НИ В
+// ТЕКСТЕ, НИ В СЕТКЕ — правило сетки его оттуда убрало («уже показан»), а
+// рендерер не показал. Снимок ПРОПАДАЛ со страницы.
+//
+// Правило теперь одно: что рендерер показывает — то и правило сетки считает
+// показанным. Проверяется ФАКТОМ (рендер + список), а не написанием.
+
+const nestedUploadContent = {
+  root: {
+    type: 'root',
+    children: [
+      {
+        type: 'paragraph',
+        children: [{ type: 'upload', relationTo: 'media', value: 42, version: 3 }],
+      },
+      { type: 'upload', relationTo: 'media', value: 43, version: 3 },
+      {
+        type: 'paragraph',
+        children: [{ type: 'text', text: 'текст' }],
+      },
+    ],
+  },
+}
+
+const MEDIA_MAP = { '42': '/media/42.jpg', '43': '/media/43.jpg' }
+
+describe('картинка в тексте', () => {
+  it('вложенная в абзац картинка показывается', () => {
+    const html = renderToStaticMarkup(
+      RichText({ data: nestedUploadContent, mediaMap: MEDIA_MAP }),
+    )
+    expect(html).toContain('/media/42.jpg')
+  })
+
+  it('правило сетки и рендерер показывают одно и то же', () => {
+    // Правило сетки убирает из сетки снимки, которые `inlineMediaIds` назвал
+    // показанными в тексте. Значит каждый из них рендерер обязан показать —
+    // иначе снимок исчезает со страницы целиком.
+    const html = renderToStaticMarkup(
+      RichText({ data: nestedUploadContent, mediaMap: MEDIA_MAP }),
+    )
+    for (const id of inlineMediaIds(nestedUploadContent)) {
+      expect(html, `снимок ${id} должен быть показан`).toContain(`/media/${id}.jpg`)
+    }
+  })
+
+  it('снимок без медиа в тексте не рисуется — и в сетку не попадает', () => {
+    const html = renderToStaticMarkup(
+      RichText({ data: nestedUploadContent, mediaMap: { '43': '/media/43.jpg' } }),
+    )
+    expect(html).not.toContain('/media/42.jpg')
   })
 })
 

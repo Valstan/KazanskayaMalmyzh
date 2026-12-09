@@ -236,6 +236,19 @@ export const findSubscriberByEmail = async (
   findSubscriberWhere(finder, { email: { equals: email } })
 
 /**
+ * Поиск строки подписчика по id — тем же правилом, что по токену и по адресу.
+ *
+ * ⚠️ Нужен откату: откат должен увидеть, ЧТО в строке СЕЙЧАС (какой токен в
+ * ней лежит), а не полагаться на то, что помнит сам (см.
+ * `rollbackSubscriberAfterMailFailure`).
+ */
+export const findSubscriberById = async (
+  finder: SubscriberFinder,
+  id: string | number,
+): Promise<SubscriberRow | undefined> =>
+  findSubscriberWhere(finder, { id: { equals: id } })
+
+/**
  * IP для троттлинга: первый из X-Forwarded-For, иначе общая корзина.
  *
  * ⚠️ Первый элемент списка задаёт клиент (nginx дописывает реальный адрес в
@@ -355,4 +368,135 @@ export const restoreSubscriberToken = async (
     )
     return false
   }
+}
+
+/**
+ * Минимум от payload для отката строки подписчика: найти строку, удалить её,
+ * вернуть прежний токен.
+ */
+export type SubscriberRollbackStore = {
+  find: (args: {
+    collection: 'subscribers'
+    where: Where
+    limit: number
+    overrideAccess: true
+  }) => Promise<{ docs: unknown[] }>
+  delete: (args: {
+    collection: 'subscribers'
+    id: string | number
+    overrideAccess: true
+  }) => Promise<unknown>
+  update: (args: {
+    collection: 'subscribers'
+    id: string | number
+    data: { [SUBSCRIBER_TOKEN_HASH_FIELD]: string }
+    overrideAccess: true
+  }) => Promise<unknown>
+}
+
+/**
+ * Что делать со строкой подписчика, когда письмо не ушло.
+ *
+ * ⚠️ ЧТО БЫЛО (промт КАРМАНА #1459, замер 09.12). Откат смотрел только на то,
+ * КАК строка появилась: «создали её мы → удалить», «повернули токен → вернуть
+ * прежний». То есть откат считал, что строка ДО СИХ ПОР наша.
+ *
+ * А она не обязана наша. Две заявки одного адреса идут рядом (двойной клик по
+ * «Сохранить», повтор запроса): вторая находит строку первой, поворачивает
+ * токен и уходит письму со ссылкой. Если у ПЕРВОЙ заявки письмо не ушло
+ * (отказ SMTP — у боевого SMTP это случается), её откат УДАЛЯЛ строку — то
+ * есть удалял строку, на которой уже стоит живая ссылка из письма второй
+ * заявки. Человек нажимает ссылку из письма — и видит «Ссылка недействительна».
+ *
+ * С откатом токена — то же самое: первая заявка возвращала ПРЕЖНИЙ токен
+ * поверх токена второй заявки, то есть снова гасила её ссылку.
+ *
+ * ⚠️ ПРАВИЛО ОДНО. Откат трогает строку ТОЛЬКО если она всё ещё наша — то
+ * есть если токен в строке тот, который поставили мы. Строку, которую занял
+ * другой запрос, не трогаем вовсе: там стоит ссылка из чужого письма, и
+ * сломать её — значит отнять у человека подтверждение.
+ */
+export type SubscriberRollbackPlan =
+  | { action: 'delete' }
+  | { action: 'restore'; [SUBSCRIBER_TOKEN_HASH_FIELD]: string }
+  | { action: 'keep' }
+
+/** План отката — чистая функция (без БД), поэтому его можно проверить тестом. */
+export const subscriberRollback = (params: {
+  /** Токен в строке СЕЙЧАС; `null` — строки нет. */
+  currentTokenHash: string | null
+  /** Токен, который поставили мы. */
+  ourTokenHash: string
+  /** Токен, который был до нас (тот, к которому возвращаем). */
+  previousTokenHash: string | null
+  /** Строку создали мы (тогда её откатываем удалением). */
+  created: boolean
+}): SubscriberRollbackPlan => {
+  // Строку забрал другой запрос — или её уже нет. Не трогаем: на ней может
+  // стоять живая ссылка из чужого письма.
+  if (params.currentTokenHash !== params.ourTokenHash) return { action: 'keep' }
+  if (params.created) return { action: 'delete' }
+  // Прежнего токена нет — возвращать нечего (прежнее поведение: отката нет).
+  if (!params.previousTokenHash) return { action: 'keep' }
+  // Имя поля — из владельца (`fields/subscribers.ts`): переименование поля
+  // должно ломать СБОРКУ, а не тишину в рантайме.
+  return { action: 'restore', [SUBSCRIBER_TOKEN_HASH_FIELD]: params.previousTokenHash }
+}
+
+/** Что фактически сделал откат. */
+export type SubscriberRollbackOutcome = 'deleted' | 'restored' | 'kept' | 'failed'
+
+/**
+ * Откат строки подписчика после того, как письмо не ушло.
+ *
+ * ⚠️ ШАГ «УВИДЕТЬ, ЧТО В СТРОКЕ СЕЙЧАС» — НОВЫЙ. Раньше откат сразу удалял
+ * строку (или возвращал прежний токен), то есть гасил ссылку из письма, если
+ * её успела взять другая заявка. Теперь сначала читаем строку и спрашиваем
+ * правило (`subscriberRollback`): наша она ещё или нет.
+ *
+ * Граница честно названа: между чтением и записью есть окно, и «занятая
+ * только что» строка может быть занята именно в этом окне. Наш сервер — один
+ * процесс (бокс, Next), и та же самая граница названа у очереди записи фактов
+ * (`lib/profile.ts` → `withFactWriteLock`): полное закрытие требует
+ * уникального индекса на пару (`esaSub`, `factKey`) — а это миграция схемы
+ * прод-БД, то есть слово владельца.
+ */
+export const rollbackSubscriberAfterMailFailure = async (
+  store: SubscriberRollbackStore,
+  params: {
+    id: string | number
+    ourTokenHash: string
+    previousTokenHash: string | null
+    created: boolean
+  },
+): Promise<SubscriberRollbackOutcome> => {
+  const current = await findSubscriberById(store, params.id)
+  const plan = subscriberRollback({
+    currentTokenHash: current?.[SUBSCRIBER_TOKEN_HASH_FIELD] ?? null,
+    ourTokenHash: params.ourTokenHash,
+    previousTokenHash: params.previousTokenHash,
+    created: params.created,
+  })
+
+  if (plan.action === 'delete') {
+    try {
+      await store.delete({
+        collection: 'subscribers',
+        id: params.id,
+        overrideAccess: true,
+      })
+      return 'deleted'
+    } catch (error) {
+      // Откат не должен ломать ответ: человек всё равно получит 502.
+      console.error('[notify] строка подписчика не удалена:', errorAsIs(error))
+      return 'failed'
+    }
+  }
+
+  if (plan.action === 'restore') {
+    const restored = await restoreSubscriberToken(store, params.id, plan.tokenHash)
+    return restored ? 'restored' : 'failed'
+  }
+
+  return 'kept'
 }

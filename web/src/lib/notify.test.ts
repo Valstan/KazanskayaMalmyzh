@@ -16,12 +16,15 @@ import {
   normalizeEmail,
   notifyPage,
   restoreSubscriberToken,
+  rollbackSubscriberAfterMailFailure,
+  subscriberRollback,
   takeThrottleSlot,
   throttleGuard,
   unsubscribeUrl,
   WINDOW_MS,
   THROTTLE_MAX_KEYS,
   type SubscriberFinder,
+  type SubscriberRollbackStore,
   type SubscriberUpdater,
 } from './notify'
 
@@ -387,3 +390,174 @@ describe('откат токена подписчика', () => {
     error.mockRestore()
   })
 })
+
+// ── Откат не задевает строку, которую занял другой запрос (промт КАРМАНА #1459) ─
+//
+// ⚠️ ЧТО БЫЛО (замер 09.12). Откат смотрел только на то, КАК строка появилась:
+// «создали её мы → удалить», «повернули токен → вернуть прежний». То есть строка
+// считалась НАШЕЙ — а она не обязана наша.
+//
+// Две заявки одного адреса идут рядом (двойной клик по «Сохранить», повтор
+// запроса): вторая находит строку первой, поворачивает токен и уходит письмом
+// со ссылкой. Если у ПЕРВОЙ заявки письмо не ушло (отказ SMTP), прежний откат
+// УДАЛЯЛ строку — то есть удалял строку, на которой стоит живая ссылка из
+// письма второй заявки. Человек нажимал ссылку из письма — и видел «Ссылка
+// недействительна».
+//
+// С откатом токена — то же: первая заявка возвращала ПРЕЖНИЙ токен поверх
+// токена второй заявки, то есть снова гасила её ссылку.
+
+const OURS = 'a'.repeat(64)
+const THEIRS = 'b'.repeat(64)
+const PREVIOUS = 'c'.repeat(64)
+
+describe('план отката', () => {
+  it('строку, которую занял другой запрос, не трогаем', () => {
+    expect(
+      subscriberRollback({
+        currentTokenHash: THEIRS,
+        ourTokenHash: OURS,
+        previousTokenHash: PREVIOUS,
+        created: true,
+      }),
+    ).toEqual({ action: 'keep' })
+  })
+
+  it('свою свежесозданную строку — удаляем', () => {
+    expect(
+      subscriberRollback({
+        currentTokenHash: OURS,
+        ourTokenHash: OURS,
+        previousTokenHash: null,
+        created: true,
+      }),
+    ).toEqual({ action: 'delete' })
+  })
+
+  it('свою строку с повёрнутым токеном — возвращаем прежний токен', () => {
+    expect(
+      subscriberRollback({
+        currentTokenHash: OURS,
+        ourTokenHash: OURS,
+        previousTokenHash: PREVIOUS,
+        created: false,
+      }),
+    ).toEqual({ action: 'restore', tokenHash: PREVIOUS })
+  })
+
+  it('строки нет — ничего не трогаем', () => {
+    expect(
+      subscriberRollback({
+        currentTokenHash: null,
+        ourTokenHash: OURS,
+        previousTokenHash: PREVIOUS,
+        created: true,
+      }),
+    ).toEqual({ action: 'keep' })
+  })
+
+  it('прежнего токена нет — откатывать нечего', () => {
+    expect(
+      subscriberRollback({
+        currentTokenHash: OURS,
+        ourTokenHash: OURS,
+        previousTokenHash: null,
+        created: false,
+      }),
+    ).toEqual({ action: 'keep' })
+  })
+})
+
+describe('откат после неудачного письма', () => {
+  const storeWith = (
+    docs: unknown[],
+    sink: { deleted: unknown[]; updated: unknown[] },
+  ): SubscriberRollbackStore => ({
+    find: async () => ({ docs }),
+    delete: async (args) => {
+      sink.deleted.push(args)
+      return {}
+    },
+    update: async (args) => {
+      sink.updated.push(args)
+      return {}
+    },
+  })
+
+  it('строку, которую занял другой запрос, не удаляет', async () => {
+    const sink = { deleted: [] as unknown[], updated: [] as unknown[] }
+    const store = storeWith([{ id: 7, tokenHash: THEIRS }], sink)
+
+    const outcome = await rollbackSubscriberAfterMailFailure(store, {
+      id: 7,
+      ourTokenHash: OURS,
+      previousTokenHash: null,
+      created: true,
+    })
+
+    expect(outcome).toBe('kept')
+    expect(sink.deleted).toEqual([])
+  })
+
+  it('свою свежесозданную строку — удаляет', async () => {
+    const sink = { deleted: [] as unknown[], updated: [] as unknown[] }
+    const store = storeWith([{ id: 7, tokenHash: OURS }], sink)
+
+    const outcome = await rollbackSubscriberAfterMailFailure(store, {
+      id: 7,
+      ourTokenHash: OURS,
+      previousTokenHash: null,
+      created: true,
+    })
+
+    expect(outcome).toBe('deleted')
+    expect(sink.deleted).toEqual([
+      { collection: 'subscribers', id: 7, overrideAccess: true },
+    ])
+  })
+
+  it('прежний токен возвращается, пока строка ещё наша', async () => {
+    const sink = { deleted: [] as unknown[], updated: [] as unknown[] }
+    const store = storeWith([{ id: 7, tokenHash: OURS }], sink)
+
+    const outcome = await rollbackSubscriberAfterMailFailure(store, {
+      id: 7,
+      ourTokenHash: OURS,
+      previousTokenHash: PREVIOUS,
+      created: false,
+    })
+
+    expect(outcome).toBe('restored')
+    expect(sink.updated).toEqual([
+      {
+        collection: 'subscribers',
+        id: 7,
+        data: { tokenHash: PREVIOUS },
+        overrideAccess: true,
+      },
+    ])
+  })
+
+  it('отказ при удалении не ломает ответ и виден в журнале', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const store: SubscriberRollbackStore = {
+      find: async () => ({ docs: [{ id: 7, tokenHash: OURS }] }),
+      delete: async () => {
+        throw new Error('строка уже удалена')
+      },
+      update: async () => ({}),
+    }
+
+    const outcome = await rollbackSubscriberAfterMailFailure(store, {
+      id: 7,
+      ourTokenHash: OURS,
+      previousTokenHash: null,
+      created: true,
+    })
+
+    expect(outcome).toBe('failed')
+    expect(error).toHaveBeenCalledOnce()
+    error.mockRestore()
+  })
+})
+

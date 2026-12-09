@@ -23,7 +23,7 @@ import {
   hashToken,
   mintToken,
   normalizeEmail,
-  restoreSubscriberToken,
+  rollbackSubscriberAfterMailFailure,
   SUBSCRIBER_SOURCE_SITE_FORM,
   takeThrottleSlot,
   type ThrottleStore,
@@ -187,10 +187,27 @@ export async function POST(request: Request): Promise<NextResponse> {
     // Теперь: свежесозданную строку откатываем (не копить неподтверждаемые
     // заявки), а прежнюю — возвращаем к ПРЕЖНЕМУ токену, чтобы ссылка из
     // первого письма снова работала.
+    //
+    // ⚠️ НО ТОЛЬКО ЕСЛИ СТРОКА ВСЁ ЕЩЁ НАША (промт КАРМАНА #1459, замер 09.12).
+    // Откат смотрит, какой токен в строке СЕЙЧАС: если за это время строку
+    // заняла другая заявка (двойной клик, повтор запроса — она нашла строку,
+    // повернула токен и ушла письмом), то на строке стоит ЖИВАЯ ссылка из
+    // чужого письма, и откат её бы сломал. Прежний откат смотрел только на то,
+    // как строка появилась, — и удалял чужую строку целиком.
     if (createdId !== null) {
-      await payload.delete({ collection: 'subscribers', id: createdId, overrideAccess: true })
+      await rollbackSubscriberAfterMailFailure(payload, {
+        id: createdId,
+        ourTokenHash: tokenHash,
+        previousTokenHash: null,
+        created: true,
+      })
     } else if (rotatedId !== null) {
-      await restoreSubscriberToken(payload, rotatedId, previousTokenHash)
+      await rollbackSubscriberAfterMailFailure(payload, {
+        id: rotatedId,
+        ourTokenHash: tokenHash,
+        previousTokenHash,
+        created: false,
+      })
     }
     return NextResponse.json({ error: SUBSCRIBE_ERROR_MAIL_FAILED }, { status: 502 })
   }

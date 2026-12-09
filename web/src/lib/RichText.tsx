@@ -108,7 +108,11 @@ export function vkEmbedUrl(url: string): string | null {
   return `https://vk.com/video_ext.php?oid=${match[1]}&id=${match[2]}`
 }
 
-function renderInline(children: unknown, keyPrefix: string): React.ReactNode[] {
+function renderInline(
+  children: unknown,
+  keyPrefix: string,
+  mediaMap?: Record<string, string | undefined>,
+): React.ReactNode[] {
   if (!Array.isArray(children)) return []
   return (children as LexNode[]).map((node, i) => {
     const key = `${keyPrefix}-${i}`
@@ -123,10 +127,43 @@ function renderInline(children: unknown, keyPrefix: string): React.ReactNode[] {
       return <React.Fragment key={key}>{el}</React.Fragment>
     }
     if (type === 'linebreak') return <br key={key} />
+    // ⚠️ КАРТИНКА В ТЕКСТЕ — И ВЛОЖЕННАЯ ТОЖЕ (промт КАРМАНА #1459).
+    //
+    // Правило сетки («в сетке — то, чего ещё не было показано», `lib/posts.ts` →
+    // `postGalleryPhotos`) считает показанным снимок, вставленный В ТЕКСТ, и
+    // обходит дерево ВГЛУБЬ (`inlineMediaIds` ниже): узел `upload` может лежать
+    // внутри абзаца, списка или колонки.
+    //
+    // А рендерер рисовал `upload` ТОЛЬКО на верхнем уровне: вложенный узел
+    // попадал в ветку «прочее» и не рисовался ВООБЩЕ. То есть снимок не
+    // показывался ни в тексте, ни в сетке — он ПРОПАДАЛ со страницы, при том
+    // что правило сетки его оттуда убрало («уже показан»).
+    //
+    // Теперь обе стороны согласованы: что рендерер показывает — то и правило
+    // сетки считает показанным. Для содержимого без вложенных картинок вывод
+    // побайтно прежний (такой узел раньше и не рисовался, и не попадал в сетку
+    // — его там тоже не было).
+    if (type === 'upload') {
+      const url = resolveUploadUrl(node, mediaMap)
+      if (!url) return null
+      return <img key={key} className="post-inline-img" src={url} alt="" loading="lazy" />
+    }
     if (type === 'link' || type === 'autolink') {
       const fields = (node.fields as { url?: string; newTab?: boolean } | undefined) ?? {}
       // Адрес — по правилу Payload: в `href` идёт только безопасная схема.
-      const href = safeHref(String(fields.url ?? '#'))
+      //
+      // ⚠️ ПУСТОЙ АДРЕС — ТОЖЕ «НЕТ АДРЕСА» (промт КАРМАНА #1459). Раньше здесь
+      // стояло `String(fields.url ?? '#')`: `??` не ловит пустую строку, а
+      // `sanitizeUrl('')` возвращает ПУСТУЮ строку (у неё нет схемы, и
+      // отвергать нечего) — то есть в `href` попадало `href=""`, а браузер
+      // понимает его как адрес ТЕКУЩЕЙ страницы: клик по ссылке просто
+      // перезагружал страницу. Задуманный запасной `#` не срабатывал никогда.
+      //
+      // Пустой адрес бывает: импорт DOM в Payload отдаёт
+      // `url: domNode.getAttribute('href') ?? ''`, то есть очищенная ссылка
+      // приходит пустой строкой.
+      const rawUrl = typeof fields.url === 'string' ? fields.url.trim() : ''
+      const href = safeHref(rawUrl || '#')
       const embed = vkEmbedUrl(href)
       if (embed) {
         return (
@@ -142,11 +179,13 @@ function renderInline(children: unknown, keyPrefix: string): React.ReactNode[] {
       }
       return (
         <a key={key} href={href} target={fields.newTab ? '_blank' : undefined} rel={fields.newTab ? 'noopener' : undefined}>
-          {renderInline(node.children, key)}
+          {renderInline(node.children, key, mediaMap)}
         </a>
       )
     }
-    return <React.Fragment key={key}>{renderInline(node.children, key)}</React.Fragment>
+    return (
+      <React.Fragment key={key}>{renderInline(node.children, key, mediaMap)}</React.Fragment>
+    )
   })
 }
 
@@ -209,6 +248,17 @@ function uploadMediaId(node: LexNode): number | string | null {
  *
  * Обход дерева — вглубь: узел `upload` может лежать внутри абзаца (вложенный
  * список, колонка), а не только на верхнем уровне.
+ *
+ * ⚠️ И ВТОРОЕ ПРАВИЛО — ТЕПЕРЬ ТО ЖЕ САМОЕ (промт КАРМАНА #1459, замер 09.12).
+ * Этот список отвечает на вопрос «что уже показано в тексте», и на него
+ * опирается правило сетки (`lib/posts.ts` → `postGalleryPhotos`): снимок,
+ * названный здесь, из сетки убирается. Значит рендерер обязан показывать
+ * РОВНО то, что этот список перечисляет, — иначе снимок не показан нигде и
+ * просто исчезает со страницы.
+ *
+ * Раньше расходились: список обходил вглубь, а рендерер рисовал `upload` только
+ * на верхнем уровне. Теперь обе стороны согласованы: рендерер рисует вложенный
+ * `upload` тоже (см. `renderInline`).
  */
 export function inlineMediaIds(data: unknown): string[] {
   const root = (data as LexRoot)?.root
@@ -239,16 +289,16 @@ export function RichText({ data, mediaMap }: { data: unknown; mediaMap?: Record<
         const type = node?.type
         if (type === 'heading') {
           const tag = node.tag === 'h3' ? 'h3' : 'h2'
-          return React.createElement(tag, { key }, renderInline(node.children, key))
+          return React.createElement(tag, { key }, renderInline(node.children, key, mediaMap))
         }
         if (type === 'list') {
           const ordered = node.tag === 'ol' || node.listType === 'number'
           const items = Array.isArray(node.children) ? (node.children as LexNode[]) : []
-          const lis = items.map((li, j) => <li key={`${key}-${j}`}>{renderInline(li.children, `${key}-${j}`)}</li>)
+          const lis = items.map((li, j) => <li key={`${key}-${j}`}>{renderInline(li.children, `${key}-${j}`, mediaMap)}</li>)
           return ordered ? <ol key={key}>{lis}</ol> : <ul key={key}>{lis}</ul>
         }
         if (type === 'horizontalrule') return <hr key={key} />
-        if (type === 'paragraph') return <p key={key}>{renderInline(node.children, key)}</p>
+        if (type === 'paragraph') return <p key={key}>{renderInline(node.children, key, mediaMap)}</p>
         if (type === 'upload') {
           const url = resolveUploadUrl(node, mediaMap)
           if (!url) return null

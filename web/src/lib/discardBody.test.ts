@@ -27,12 +27,13 @@
 // тело просто выбрасывает, эту задачу не решает. Это ДРУГОЕ правило — «прочитать
 // с потолком», — и его владелец другой.
 import { dirname, resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
 import { DISCARD_BODY_LIMIT, discardBody } from './discardBody'
-import { importsModule, reexportsRule, ruleOffenders } from './testSupport'
+import { codeOnlyOf, importsModule, reexportsRule, ruleOffenders } from './testSupport'
 
 const SRC_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -54,6 +55,19 @@ const GUARD = resolve(SRC_ROOT, 'lib/discardBody.test.ts')
  * проекте с правилами из нескольких кусков (ADR-0013 §1).
  */
 const RULE_DECLARATION = ['export const', 'DISCARD_BODY_LIMIT'].join(' ')
+
+/**
+ * Клиентский компонент — признак по директиве `'use client'` в первой строке.
+ *
+ * ⚠️ ФАКТ, А НЕ СПИСОК ФАЙЛОВ: директива стоит в файле, и её читает сам
+ * файл. Рукописный список клиентских компонентов разошёлся бы с кодом при
+ * первом же новом компоненте — а сломался бы тихо (сторож начал бы ругаться
+ * на файл, который сети не касается).
+ */
+const isClientComponent = (file: string): boolean => {
+  const first = readFileSync(file, 'utf8').split('\n').find((line) => line.trim().length > 0)
+  return (first ?? '').trim() === "'use client'"
+}
 
 describe('освобождение соединения — один владелец', () => {
   it('правило объявлено ровно в одном файле — у владельца', () => {
@@ -83,6 +97,41 @@ describe('освобождение соединения — один владе�
       SRC_ROOT,
       (code) => reexportsRule(code, { names: ['discardBody', 'DISCARD_BODY_LIMIT'], module: 'discardBody' }),
       { allowed: [OWNER], includeTests: true },
+    )
+    expect(offenders).toEqual([])
+  })
+
+  // ⚠️ ПОТРЕБИТЕЛЬ, КОТОРЫЙ МИМО ПРАВИЛА (промт КАРМАНА #1459, замер 09.12).
+  //
+  // Три проверки выше смотрят на ВЛАДЕЛЬЦА правила (где оно объявлено, откуда
+  // его берут, не переэкспортируется ли оно). А эта — на ПОТРЕБИТЕЛЕЙ: файл,
+  // который ходит в сеть, обязан знать общее правило освобождения.
+  //
+  // ⚠️ ЧЕМ ЭТО ОПЛАЧЕНО. Правило было, а потребитель мимо него прошёл: клиент
+  // ЕСА (`lib/auth/oidc.ts`) в обеих своих ветках отказа бросал исключение с
+  // непрочитанным телом. Замер (локальный сервер, 20 запросов с телом 200 КБ):
+  // 20 соединений вместо 2-3 у пула keep-alive. То есть класс дефекта — не
+  // «правило написано дважды», а «правило есть, а один из потребителей о нём
+  // не знает»: такой дефект виден только обходом всего проекта.
+  //
+  // Ловим и ВЫЗОВ (`fetch(...)`), и ПОДСТАНОВКУ (`opts.fetchImpl ?? fetch`) —
+  // второй вид у нас в `lib/auth/vault.ts` и `lib/ingestImage.ts`, и по одному
+  // только вызову второй потребитель правила проскочил бы мимо. Имя — по
+  // границе слова: `fetchImpl` — другое имя, а не наше.
+  it('каждый файл, который ходит в сеть, знает правило', () => {
+    const performsHttpRequest = /(?<![\w$])fetch(?![\w$])/
+    const knowsReleaseRule = /(?<![\w$])discardBody(?![\w$])/
+    const offenders = ruleOffenders(
+      SRC_ROOT,
+      (code) => performsHttpRequest.test(code) && !knowsReleaseRule.test(code),
+      {
+        read: codeOnlyOf,
+        // Клиентский компонент — исключение, и исключение НАЗВАНО: его `fetch`
+        // — браузерный (запрос к НАШЕМУ же API из браузера), и соединение
+        // принадлежит браузеру, а не серверу. Общее правило — для серверных
+        // HTTP-клиентов, которые сами держат сокет.
+        skip: isClientComponent,
+      },
     )
     expect(offenders).toEqual([])
   })
