@@ -5,7 +5,10 @@
 > [`COMPLETED.md`](COMPLETED.md).
 > Найти запись — по названию: строка индекса ниже, тело — по тому же названию в своём доме.
 
-## Открытые хвосты (57)
+## Открытые хвосты (59)
+
+- [ ] **Канал архива промтов в КАРМАНе не настроен — мандат brain от 08.11 висит без ответа 24 раунда (2026-12-09, нить раунда #1414, находка при закрытии нити).** → [pending/kanal-arhiva-promtov-karman-ne-nastroyen.md](pending/kanal-arhiva-promtov-karman-ne-nastroyen.md)
+- [ ] **Три своих файла оформления не показываются нигде — удалить или оставить (2026-12-09, нить раунда #1414, решение за владельцем).** → [pending/svoi-neispolzuemye-fayly-oformleniya-reshenie-za-vladelcem.md](pending/svoi-neispolzuemye-fayly-oformleniya-reshenie-za-vladelcem.md)
 
 - [ ] **Ячейка индекса разборов по раунду #1419 разорвана на две физические строки — в markdown-таблице такая ячейка перестаёт быть частью таблицы (2026-12-08, раунд #1479, находка при закрытии нити).** → [pending/raskol-yaacheyki-indeksa-razborov-1419.md](pending/raskol-yaacheyki-indeksa-razborov-1419.md)
 
