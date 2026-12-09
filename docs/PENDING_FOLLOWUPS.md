@@ -5,7 +5,7 @@
 > [`COMPLETED.md`](COMPLETED.md).
 > Найти запись — по названию: строка индекса ниже, тело — по тому же названию в своём доме.
 
-## Открытые хвосты (59)
+## Открытые хвосты (56)
 
 - [ ] **Канал архива промтов в КАРМАНе не настроен — мандат brain от 08.11 висит без ответа 24 раунда (2026-12-09, нить раунда #1414, находка при закрытии нити).** → [pending/kanal-arhiva-promtov-karman-ne-nastroyen.md](pending/kanal-arhiva-promtov-karman-ne-nastroyen.md)
 - [ ] **Три своих файла оформления не показываются нигде — удалить или оставить (2026-12-09, нить раунда #1414, решение за владельцем).** → [pending/svoi-neispolzuemye-fayly-oformleniya-reshenie-za-vladelcem.md](pending/svoi-neispolzuemye-fayly-oformleniya-reshenie-za-vladelcem.md)
@@ -27,10 +27,8 @@
 - [ ] **Редакторские поля поста (`title`, `date`, `rubric`, `content`, `cover`, `gallery`) сервер тоже пишет руками — владельца имён у них нет (2026-12-05, раунд #1239, находка при замере).** → [pending/redaktorskie-polya-posta-title-date-rubric-content.md](pending/redaktorskie-polya-posta-title-date-rubric-content.md)
 - [ ] **Аккаунты посетителей по D-095 — работа начата, а не «ждём требование»** → [pending/akkaunty-posetiteley-po-d-095-rabota-nachata-a-ne.md](pending/akkaunty-posetiteley-po-d-095-rabota-nachata-a-ne.md)
 - [ ] **D-095, часть 2: ждём клиента ЕСА** → [pending/d-095-chast-2-zhdem-klienta-esa.md](pending/d-095-chast-2-zhdem-klienta-esa.md)
-- [ ] **Grant id=16 (ESA_CLIENT_SECRET_KAZANSKAYA) — ACCEPT исполнен 09.10; env-шаг ждёт формы чтения значения** — added 2026-10-04 → [pending/grant-id-16-esa-client-secret-kazanskaya-accept.md](pending/grant-id-16-esa-client-secret-kazanskaya-accept.md)
 - [ ] **Перенос проверки схемы ДО рестарта в деплое** — added 2026-11-06 → [pending/perenos-proverki-shemy-do-restarta-v-deploe.md](pending/perenos-proverki-shemy-do-restarta-v-deploe.md)
 - [ ] **Пуш-гейт миграций не видит новую коллекцию без файла миграции, а G231 стоит ПОСЛЕ рестарта** — added 2026-11-06 → [pending/push-geyt-migraciy-ne-vidit-novuyu-kollekciyu-bez.md](pending/push-geyt-migraciy-ne-vidit-novuyu-kollekciyu-bez.md)
-- [ ] **Security-обновление по итогам аудита: `next` 16.3.5 → 16.4.1+, `sharp` → 0.35.5** — added 2026-11-06 → [pending/security-obnovlenie-po-itogam-audita-next-16-3-5-16.md](pending/security-obnovlenie-po-itogam-audita-next-16-3-5-16.md)
 - [ ] **Прибор аудита: на dev-машине pnpm 11 не читает поле `pnpm`** — added 2026-11-06 → [pending/pribor-audita-na-dev-mashine-pnpm-11-ne-chitaet.md](pending/pribor-audita-na-dev-mashine-pnpm-11-ne-chitaet.md)
 - [ ] **Аудит зависимостей покраснел: два новых high (`ws` и `dompurify`) — обновление отдельным PR** — added 2026-12-04 → [pending/audit-zavisimostey-pokrasnel-dva-novyh-high-ws-i.md](pending/audit-zavisimostey-pokrasnel-dva-novyh-high-ws-i.md)
 - [ ] **Темы шествий 2012, 2014, 2017–2018, 2020–2021 + фото** → [pending/temy-shestviy-2012-2014-2017-2018-2020-2021-foto.md](pending/temy-shestviy-2012-2014-2017-2018-2020-2021-foto.md)
@@ -44,7 +42,6 @@
 - [ ] **Страница «О нас / Контакты» с фактами в тексте** → [pending/stranica-o-nas-kontakty-s-faktami-v-tekste.md](pending/stranica-o-nas-kontakty-s-faktami-v-tekste.md)
 - [ ] **Вход через ЕСА — довести до живого входа на проде** — added 2026-11-06 → [pending/vhod-cherez-esa-dovesti-do-zhivogo-vhoda-na-prode.md](pending/vhod-cherez-esa-dovesti-do-zhivogo-vhoda-na-prode.md)
 - [ ] **Профиль жителя — приёмка «спросил один раз»** — added 2026-11-06 → [pending/profil-zhitelya-priemka-sprosil-odin-raz.md](pending/profil-zhitelya-priemka-sprosil-odin-raz.md)
-- [ ] **Три строки без ответа (эскалация 05.11)** — added 2026-11-06 → [pending/tri-stroki-bez-otveta-eskalaciya-05-11.md](pending/tri-stroki-bez-otveta-eskalaciya-05-11.md)
 - [ ] **Ретеншн профиля — 12 месяцев с последнего входа** — added 2026-11-06 → [pending/retenshn-profilya-12-mesyacev-s-poslednego-vhoda.md](pending/retenshn-profilya-12-mesyacev-s-poslednego-vhoda.md)
 - [ ] **Порядок финализации в схеме с несколькими рабочими папками** — added 2026-11-30 → [pending/poryadok-finalizacii-v-sheme-s-neskolkimi-rabochimi.md](pending/poryadok-finalizacii-v-sheme-s-neskolkimi-rabochimi.md)
 - [ ] **Форма подписки на главной — вопрос владельцу (три варианта)** — added 2026-11-30 → [pending/forma-podpiski-na-glavnoy-vopros-vladelcu-tri.md](pending/forma-podpiski-na-glavnoy-vopros-vladelcu-tri.md)
@@ -72,7 +69,11 @@
 - [ ] **Сторож по рукописному списку файлов — тот же паттерн ещё в двух сторожах** → [pending/storozh-po-rukopisnomu-spisku-faylov-tot-zhe.md](pending/storozh-po-rukopisnomu-spisku-faylov-tot-zhe.md)
 - [ ] **Сторож даты и года праздника остался со списком файлов** — added 2026-12-05 → [pending/storozh-daty-i-goda-prazdnika-ostalsya-so-spiskom.md](pending/storozh-daty-i-goda-prazdnika-ostalsya-so-spiskom.md)
 
-## Закрытые хвосты (59)
+## Закрытые хвосты (62)
+
+- [x] **Grant id=16 (ESA_CLIENT_SECRET_KAZANSKAYA) — ACCEPT исполнен 09.10; env-шаг ждёт формы чтения значения (2026-10-04).** — закрыто 09.12 → [completed/grant-id-16-esa-client-secret-kazanskaya-accept.md](completed/grant-id-16-esa-client-secret-kazanskaya-accept.md)
+- [x] **Security-обновление по итогам аудита: `next` 16.3.5 → 16.4.1+, `sharp` → 0.35.5 (2026-11-06).** — закрыто 09.12 → [completed/security-obnovlenie-po-itogam-audita-next-16-3-5-16.md](completed/security-obnovlenie-po-itogam-audita-next-16-3-5-16.md)
+- [x] **Три строки без ответа (эскалация 05.11) (2026-11-06).** — закрыто 09.12 → [completed/tri-stroki-bez-otveta-eskalaciya-05-11.md](completed/tri-stroki-bez-otveta-eskalaciya-05-11.md)
 
 - [x] **Правило разбора даты было одно — а карта сайта разбирала даты ПО-СВОЕМУ; и форма события афиши была объявлена в ТРЁХ модулях (2026-12-06, раунд #1411).** — закрыто 06.12 → [completed/pravilo-razbora-daty-bylo-odno-a-karta-sayta.md](completed/pravilo-razbora-daty-bylo-odno-a-karta-sayta.md)
 - [x] **Ещё один разбор даты мимо общего правила: `lib/seo.ts` → `nextDay` (2026-12-06, раунд #1411, находка при замере).** — закрыто 06.12 → [completed/esche-odin-razbor-daty-mimo-obschego-pravila-lib.md](completed/esche-odin-razbor-daty-mimo-obschego-pravila-lib.md)
