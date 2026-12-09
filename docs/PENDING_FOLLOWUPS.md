@@ -5,8 +5,9 @@
 > [`COMPLETED.md`](COMPLETED.md).
 > Найти запись — по названию: строка индекса ниже, тело — по тому же названию в своём доме.
 
-## Открытые хвосты (56)
+## Открытые хвосты (57)
 
+- [ ] **Встроенная проверка поля `text` в Payload 3.90.1 не проверяет ТИП значения — число, объект и массив проходят как строка (2026-12-09, сессия 73, сверка состояния нити #1448; побочная находка раунда #1448, вынесенная за его предмет и нигде не записанная).** → [pending/validaciya-payload-text-ne-proveryaet-tip-znacheniya.md](pending/validaciya-payload-text-ne-proveryaet-tip-znacheniya.md)
 - [ ] **Канал архива промтов в КАРМАНе не настроен — мандат brain от 08.11 висит без ответа 24 раунда (2026-12-09, нить раунда #1414, находка при закрытии нити).** → [pending/kanal-arhiva-promtov-karman-ne-nastroyen.md](pending/kanal-arhiva-promtov-karman-ne-nastroyen.md)
 - [ ] **Три своих файла оформления не показываются нигде — удалить или оставить (2026-12-09, нить раунда #1414, решение за владельцем).** → [pending/svoi-neispolzuemye-fayly-oformleniya-reshenie-za-vladelcem.md](pending/svoi-neispolzuemye-fayly-oformleniya-reshenie-za-vladelcem.md)
 
