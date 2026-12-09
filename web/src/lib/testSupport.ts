@@ -336,6 +336,68 @@ export const callersOf = (root: string, name: string, allowed: string[] = []): s
 }
 
 /**
+ * Имя файла картинки, названное РУКАМИ в вызове адресного хелпера.
+ *
+ * ⚠️ ЗАЧЕМ (промт КАРМАНА #1448, замер 09.12). Правило «имя файла картинки
+ * берётся у владельца» проверялось ПО НАПИСАНИЮ: сторож ловил литерал вида
+ * `'/decor/имя.jpg'`, то есть полный путь, написанный руками. Но адрес собирает
+ * и ХЕЛПЕР (`decorPath('имя.jpg')`, `yearPhotoPath('имя')`), и такой вызов
+ * проверку не ловил — а именно он и есть «имя файла написано руками».
+ *
+ * Замерено 09.12 (две формы, обе молчаливые):
+ *
+ *   • `web/src/lib/galleryPhotos.ts` — `decorPath(\`${ref.oa}.jpg\` as DecorFile)`:
+ *     имя файла было руками, а приведение типа ОТКЛЮЧАЛО проверку компилятора;
+ *   • `web/src/app/(frontend)/page.tsx` — `yearPhotoPath('y2024-2')`: имя файла
+ *     летописи руками, и ни компилятор, ни один сторож его не проверял.
+ *
+ * Обе формы давали одно и то же: **битая картинка на живой странице при зелёной
+ * сборке и зелёных тестах** (замерено: `oa-99` и `y9999-9` — компиляция чистая,
+ * 925 тестов зелёные, файла на диске нет).
+ *
+ * ⚠️ ЧТО ВОЗВРАЩАЕТ. По одному вызову — один результат: файл (путь
+ * относительно корня `src/`), имя хелпера и имя файла, как оно написано.
+ * Имя достаётся из литерала В СКОБКАХ вызова, а не из любого литерала файла:
+ * иначе правило ловило бы любое упоминание имени.
+ */
+export type HandWrittenImageName = {
+  /** Файл, где имя написано руками (путь относительно корня `src/`). */
+  file: string
+  /** Имя адресного хелпера. */
+  helper: string
+  /** Имя файла — как оно написано в вызове. */
+  name: string
+}
+
+/**
+ * Имена файлов картинок, названные руками в вызове адресного хелпера.
+ *
+ * @param root корень обхода (обычно `src/`)
+ * @param helpers имена адресных хелперов (`decorPath`, `ownDecorPath`, `yearPhotoPath`)
+ */
+export const handWrittenImageNames = (root: string, helpers: string[]): HandWrittenImageName[] => {
+  const found: HandWrittenImageName[] = []
+  for (const file of sourceFiles(root)) {
+    const { code, spans } = scan(readFileSync(file, 'utf8'))
+    for (const helper of helpers) {
+      // Вызов хелпера: `decorPath('имя')` — перед именем ни буквы, ни точки.
+      const call = new RegExp(`(?<![\\w$.])${helper.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\(`, 'g')
+      for (const match of code.matchAll(call)) {
+        const open = match.index! + match[0].length
+        // Литерал-аргумент: первый строковый литерал после открытой скобки
+        // (и до закрытой, иначе это аргумент вложенного вызова).
+        const arg = spans.find(
+          (span) => span.start >= open && !code.slice(open, span.start).includes(')'),
+        )
+        if (!arg) continue
+        found.push({ file: relPath(file, root), helper, name: arg.content })
+      }
+    }
+  }
+  return found
+}
+
+/**
  * Написано ли значение руками — ЛЮБЫМ написанием.
  *
  * Ловим все три вида кавычек (`'…'`, `"…"`, `` `…` ``): копия значения,

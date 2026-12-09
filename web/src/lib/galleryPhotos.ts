@@ -1,4 +1,4 @@
-import { decorPath, yearPhotoPath, type DecorFile } from './decorPhotos'
+import { ownDecorPath, yearPhotoPath, type OwnDecorFile } from './decorPhotos'
 import { GALLERY_ATTRIBUTION } from './site'
 import { YEARS, type YearPhoto } from './years'
 
@@ -32,7 +32,30 @@ export type GalleryStory = {
   photos: StoryPhoto[]
 }
 
-type StoryRef = { oa: string; caption: string; year: number } | { year: number; src: string }
+/**
+ * Ссылка на кадр: либо СВОЙ файл фотоархива (`oa`), либо снимок летописи.
+ *
+ * ⚠️ Имя файла архива — ТИПОМ `OwnDecorFile`, то есть выведено из списка
+ * владельца (`lib/decorPhotos.ts` → `OWN_DECOR_FILES`). Раньше здесь стояло
+ * `oa: string`, а имя файла собиралось шаблоном `${ref.oa}.jpg` с приведением
+ * типа `as DecorFile` — а приведение типа ОТКЛЮЧАЕТ проверку компилятора
+ * (промт КАРМАНА #1448, замер 09.12).
+ *
+ * ⚠️ ЧТО ЭТО ДАЛО (замерено 09.12): опечатка в имени файла архива —
+ *   • компилировалась (`tsc --noEmit` — 0 ошибок);
+ *   • проходила ВЕСЬ набор тестов (925 тестов зелёные);
+ *   • и давала битую картинку на живой странице `/gallery`, потому что файла
+ *     `public/decor/<имя>.jpg` на диске не было.
+ * То есть и сборка, и тесты были зелёными при красном факте — «ложный зелёный»,
+ * самый дорогой класс дефекта в проверках (линза §3, стык 28).
+ *
+ * Теперь имя — из списка владельца, и компилятор проверяет его само. Плюс
+ * `ownDecorPath` принимает `OwnDecorFile`, то есть СВОЙ файл нельзя спутать
+ * со свободной фотографией (у своей нет внешнего автора).
+ */
+type StoryRef =
+  | { oa: OwnDecorFile; caption: string; year: number }
+  | { year: number; src: string }
 
 const STORIES_RAW: { slug: string; title: string; lead: string; refs: StoryRef[] }[] = [
   {
@@ -41,7 +64,7 @@ const STORIES_RAW: { slug: string; title: string; lead: string; refs: StoryRef[]
     lead:
       'Главное действие ярмарки: делегации сёл, школ, предприятий и клубов идут по центральным улицам к стадиону — каждый год под своей темой.',
     refs: [
-      { oa: 'oa-03', caption: 'Шествие у Богоявленского собора', year: 2024 },
+      { oa: 'oa-03.jpg', caption: 'Шествие у Богоявленского собора', year: 2024 },
       { year: 2025, src: 'y2025-1' },
       { year: 2025, src: 'y2025-2' },
       { year: 2023, src: 'y2023-1' },
@@ -60,11 +83,11 @@ const STORIES_RAW: { slug: string; title: string; lead: string; refs: StoryRef[]
     title: 'Сцена и открытие',
     lead: 'Открытие на стадионе, приветствия гостей, концерт — то, ради чего шествие приходит к сцене.',
     refs: [
-      { oa: 'oa-05', caption: 'Открытие праздника: муфтий и благочинный', year: 2024 },
-      { oa: 'oa-07', caption: 'Церемония на сцене с символикой ярмарки', year: 2024 },
-      { oa: 'oa-04', caption: 'Делегации с транспарантами на сцене', year: 2024 },
-      { oa: 'oa-06', caption: 'Концерт на главной сцене', year: 2024 },
-      { oa: 'oa-13', caption: 'Молодёжь Малмыжа на сцене', year: 2024 },
+      { oa: 'oa-05.jpg', caption: 'Открытие праздника: муфтий и благочинный', year: 2024 },
+      { oa: 'oa-07.jpg', caption: 'Церемония на сцене с символикой ярмарки', year: 2024 },
+      { oa: 'oa-04.jpg', caption: 'Делегации с транспарантами на сцене', year: 2024 },
+      { oa: 'oa-06.jpg', caption: 'Концерт на главной сцене', year: 2024 },
+      { oa: 'oa-13.jpg', caption: 'Молодёжь Малмыжа на сцене', year: 2024 },
       { year: 2016, src: 'y2016-2' },
       { year: 2011, src: 'y2011-1' },
     ],
@@ -85,8 +108,8 @@ const STORIES_RAW: { slug: string; title: string; lead: string; refs: StoryRef[]
     title: 'Награждение и гости',
     lead: 'Итоги карнавала, гран-при делегациям, почётные гости и зрители с плакатами.',
     refs: [
-      { oa: 'oa-12', caption: 'Чествование лучших — вручение наград', year: 2024 },
-      { oa: 'oa-09', caption: 'Организаторы и почётные гости', year: 2024 },
+      { oa: 'oa-12.jpg', caption: 'Чествование лучших — вручение наград', year: 2024 },
+      { oa: 'oa-09.jpg', caption: 'Организаторы и почётные гости', year: 2024 },
       { year: 2023, src: 'y2023-2' },
     ],
   },
@@ -95,7 +118,9 @@ const STORIES_RAW: { slug: string; title: string; lead: string; refs: StoryRef[]
 function resolveRef(ref: StoryRef): StoryPhoto | null {
   if ('oa' in ref) {
     return {
-      src: decorPath(`${ref.oa}.jpg` as DecorFile),
+      // ⚠️ Без приведения типа: имя файла — из списка владельца, и компилятор
+      // проверяет, что оно есть в реестре (см. комментарий к `StoryRef`).
+      src: ownDecorPath(ref.oa),
       alt: ref.caption,
       caption: ref.caption,
       year: ref.year,
