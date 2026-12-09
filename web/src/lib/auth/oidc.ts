@@ -4,6 +4,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose'
 import type { JWTPayload } from 'jose'
 
 import { SITE_URL } from '../site'
+import { discardBody } from '../discardBody'
 import { ESA_CLIENT_SECRET_LEGACY_NAME, ESA_CLIENT_SECRET_NAME } from './secretNames'
 
 // ── OIDC-клиент ЕСА (Authorization Code + PKCE) ───────────────────────────────
@@ -115,7 +116,22 @@ export const getDiscovery = async (cfg: EsaConfig): Promise<DiscoveryDoc> => {
   const res = await fetch(`${cfg.issuer}/.well-known/openid-configuration`, {
     signal: AbortSignal.timeout(10_000),
   })
-  if (!res.ok) throw new Error(`ESA discovery failed: HTTP ${res.status}`)
+  if (!res.ok) {
+    // Соединение освобождаем по ОБЩЕМУ правилу (`lib/discardBody.ts`): HTTP не
+    // отдаёт сокет обратно в пул keep-alive, пока тело не прочитано, — то есть
+    // ветка отказа, вернувшаяся с непрочитанным телом, оставляла соединение
+    // занятым.
+    //
+    // ⚠️ КЛИЕНТ ЕСА БЫЛ ПОТРЕБИТЕЛЕМ, КОТОРЫЙ ПРОПУСТИЛИ (промт КАРМАНА #1459,
+    // замер 09.12). Правило «тело ответа в ветке отказа дочитывается и
+    // выбрасывается» живёт в `lib/discardBody.ts` — ОДНО правило на проект, —
+    // и под ним стояли клиент комнаты КАРМАНА (`lib/auth/vault.ts`) и приёмник
+    // картинок (`lib/ingestImage.ts`). Клиент ЕСА мимо него прошёл: обе его
+    // ветки отказа (`discovery` и `обмен кода`) бросали исключение с
+    // непрочитанным телом.
+    await discardBody(res)
+    throw new Error(`ESA discovery failed: HTTP ${res.status}`)
+  }
   const doc = (await res.json()) as Partial<DiscoveryDoc>
 
   if (
@@ -300,7 +316,16 @@ export const exchangeCode = async (
     }),
     signal: AbortSignal.timeout(10_000),
   })
-  if (!res.ok) throw new Error(`ESA token endpoint: HTTP ${res.status}`)
+  if (!res.ok) {
+    // Соединение освобождается по общему правилу (`lib/discardBody.ts`) — см.
+    // комментарий в `getDiscovery`: непрочитанное тело оставляет сокет занятым.
+    //
+    // Отказ ЕСА на обмене кода — обычное дело (истёкший или использованный код,
+    // расхождение секрета, 5xx на стороне ЕСА), то есть это повторяющийся
+    // отказ, а не разовый.
+    await discardBody(res)
+    throw new Error(`ESA token endpoint: HTTP ${res.status}`)
+  }
   const json = (await res.json()) as { id_token?: unknown }
   if (typeof json.id_token !== 'string' || !json.id_token) {
     throw new Error('ESA token response has no id_token')

@@ -1,4 +1,4 @@
-import { createServer, type Server } from 'node:http'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -43,6 +43,9 @@ let base = ''
 let privateKey: Awaited<ReturnType<typeof generateKeyPair>>['privateKey']
 let publicJwk: JWK
 
+/** Серверы замера освобождения соединения (считают TCP-соединения). */
+const failureServers: Server[] = []
+
 beforeAll(async () => {
   const pair = await generateKeyPair('RS256')
   privateKey = pair.privateKey
@@ -80,6 +83,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()))
+  await Promise.all(
+    failureServers.map(
+      (srv) => new Promise<void>((resolve) => srv.close(() => resolve())),
+    ),
+  )
 })
 
 const config: EsaConfig = {
@@ -339,5 +347,72 @@ describe('discovery', () => {
 describe('обмен кода', () => {
   it('уходит PKCE-verifier и client_secret, а ответ без id_token — ошибка', async () => {
     await expect(exchangeCode(config, discoveryDoc(), 'code', 'verifier')).rejects.toThrow()
+  })
+})
+
+// ── Освобождение соединения в ветках отказа (промт КАРМАНА #1459) ──────────
+//
+// ⚠️ ЧТО БЫЛО (замер 09.12, локальный сервер, 20 запросов с телом 200 КБ):
+//   • ветка отказа «discovery не прочитан» → 20 СОЕДИНЕНИЙ;
+//   • ветка отказа «token endpoint не прочитан» → 20 СОЕДИНЕНИЙ.
+//
+// HTTP не отдаёт сокет обратно в пул keep-alive, пока тело ответа не прочитано,
+// — то есть каждый отказ ЕСА оставлял соединение занятым. Отказов у ЕСА
+// повторяющихся много: истёкший или уже использованный код, расхождение
+// секрета, 5xx на стороне ЕСА.
+//
+// Правило «тело ответа в ветке отказа дочитывается и выбрасывается» живёт в
+// `lib/discardBody.ts` — ОДНО правило на проект. Под ним стояли клиент комнаты
+// КАРМАНА (`lib/auth/vault.ts`) и приёмник картинок (`lib/ingestImage.ts`),
+// а клиент ЕСА мимо него прошёл: обе его ветки отказа бросали исключение с
+// непрочитанным телом.
+
+/** Сервер, считающий TCP-соединения (замер освобождения соединения). */
+const countingServer = async (
+  handler: (req: IncomingMessage, res: ServerResponse) => void,
+): Promise<{ base: string; connections: () => number }> => {
+  let connections = 0
+  const srv = createServer(handler)
+  srv.on('connection', () => {
+    connections++
+  })
+  failureServers.push(srv)
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve))
+  const address = srv.address()
+  if (typeof address === 'string' || address === null) throw new Error('сервер не поднялся')
+  return { base: `http://127.0.0.1:${address.port}`, connections: () => connections }
+}
+
+describe('освобождение соединения в ветках отказа', () => {
+  it('отказ discovery не держит сокет — соединение переиспользуется', async () => {
+    const { base: local, connections } = await countingServer((_req, res) => {
+      res.writeHead(500, { 'content-type': 'text/plain' })
+      res.end('x'.repeat(200_000))
+    })
+
+    for (let i = 0; i < 20; i++) {
+      const localCfg: EsaConfig = { ...config, issuer: local }
+      // Текст отказа прежний — чинится только освобождение ресурса.
+      await expect(getDiscovery(localCfg)).rejects.toThrow('ESA discovery failed: HTTP 500')
+    }
+
+    // Было 20 соединений (по одному на запрос). Теперь — пул keep-alive.
+    expect(connections()).toBeLessThanOrEqual(3)
+  })
+
+  it('отказ обмена кода не держит сокет — соединение переиспользуется', async () => {
+    const { base: local, connections } = await countingServer((_req, res) => {
+      res.writeHead(500, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: 'invalid_grant' }).padEnd(200_000, ' '))
+    })
+
+    for (let i = 0; i < 20; i++) {
+      const doc: DiscoveryDoc = { ...discoveryDoc(), token_endpoint: `${local}/token` }
+      await expect(exchangeCode(config, doc, 'code', 'verifier')).rejects.toThrow(
+        'ESA token endpoint: HTTP 500',
+      )
+    }
+
+    expect(connections()).toBeLessThanOrEqual(3)
   })
 })

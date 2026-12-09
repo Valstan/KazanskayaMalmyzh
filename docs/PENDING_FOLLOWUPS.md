@@ -5,7 +5,17 @@
 > [`COMPLETED.md`](COMPLETED.md).
 > Найти запись — по названию: строка индекса ниже, тело — по тому же названию в своём доме.
 
-## Открытые хвосты (57)
+## Открытые хвосты (62)
+
+- [ ] **Нарушение уникальности распознаётся сравнением с английским предложением `Value must be unique`, а Payload отдаёт его переведённым — при включённой русской локализации проверка перестаёт видеть гонку подписки (2026-12-09, раунд #1459, находка при разведке; сегодня не стреляет — локализация не включена).** → [pending/unikalnoe-narushenie-raspoznaetsya-po-angliskomu-literalu.md](pending/unikalnoe-narushenie-raspoznaetsya-po-angliskomu-literalu.md)
+
+- [ ] **Чтение опубликованного с пределом `0` возвращает не ноль записей, а предел Payload по умолчанию (10): проверка предела сделана на истинность, а не на «задан ли» (2026-12-09, раунд #1459, находка при разведке).** → [pending/limit-zero-v-chitke-opublikovannogo-otvergaetsya.md](pending/limit-zero-v-chitke-opublikovannogo-otvergaetsya.md)
+
+- [ ] **Параметр `error` от ЕСА попадает в журнал как есть — анонимный запрос дописывает в журнал свою строку (2026-12-09, раунд #1459, находка при разведке).** → [pending/error-ot-esa-pishetsya-v-zhurnal-kak-est.md](pending/error-ot-esa-pishetsya-v-zhurnal-kak-est.md)
+
+- [ ] **Адрес входа через ЕСА (`esaLoginUrl`) подставляет `next` без кодирования — адрес с `&` или `#` обрезается ещё при сборке (2026-12-09, раунд #1459, находка при разведке).** → [pending/esa-login-url-ne-kodiruet-parameter-next.md](pending/esa-login-url-ne-kodiruet-parameter-next.md)
+
+- [ ] **Выход из ЕСА меняет состояние (стирает cookie сессии) по обычному GET — ссылка с чужого сайта выкидывает жителя из сессии; починка меняет публичный контракт, то есть решение за владельцем (2026-12-09, раунд #1459, находка при разведке).** → [pending/vyhod-iz-esa-izmenyaet-sostoyanie-po-get.md](pending/vyhod-iz-esa-izmenyaet-sostoyanie-po-get.md)
 
 - [ ] **Встроенная проверка поля `text` в Payload 3.90.1 не проверяет ТИП значения — число, объект и массив проходят как строка (2026-12-09, сессия 73, сверка состояния нити #1448; побочная находка раунда #1448, вынесенная за его предмет и нигде не записанная).** → [pending/validaciya-payload-text-ne-proveryaet-tip-znacheniya.md](pending/validaciya-payload-text-ne-proveryaet-tip-znacheniya.md)
 - [ ] **Канал архива промтов в КАРМАНе не настроен — мандат brain от 08.11 висит без ответа 24 раунда (2026-12-09, нить раунда #1414, находка при закрытии нити).** → [pending/kanal-arhiva-promtov-karman-ne-nastroyen.md](pending/kanal-arhiva-promtov-karman-ne-nastroyen.md)
