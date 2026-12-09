@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 
 import { DECOR_FILES, decorPath, OWN_DECOR_FILES, yearPhotoPath, type DecorFile } from './decorPhotos'
 import { IMAGE_CREDITS } from './imageCredits'
-import { ruleOffenders } from './testSupport'
+import { handWrittenImageNames, ruleOffenders } from './testSupport'
 import { YEARS } from './years'
 
 // Файлы оформления сайта — один владелец (промт КАРМАНА #1414, замер 08.12).
@@ -114,6 +114,57 @@ describe('файлы оформления сайта — в одном мест�
       { allowed: [join(SRC_ROOT, 'lib', 'decorPhotos.ts')] },
     )
     expect(offenders).toEqual([])
+  })
+
+  it('имя файла картинки, названное руками, — это файл, который ЕСТЬ на диске', () => {
+    // ⚠️ ЗАЧЕМ ИМЕННО ЭТА ПРОВЕРКА (промт КАРМАНА #1448, замер 09.12).
+    //
+    // Проверка выше («адрес не пишется руками») ловит литерал полного пути —
+    // `'/decor/имя.jpg'`. Но адрес собирает и ХЕЛПЕР: `decorPath('имя.jpg')`,
+    // `yearPhotoPath('имя')`. Такой вызов проверка выше НЕ ловила, а это и есть
+    // «имя файла написано руками».
+    //
+    // Замерено 09.12 — две формы, обе молчаливые:
+    //   • `lib/galleryPhotos.ts` — `decorPath(\`${ref.oa}.jpg\` as DecorFile)`:
+    //     имя руками, а приведение типа ОТКЛЮЧАЛО проверку компилятора;
+    //   • `app/(frontend)/page.tsx` — `yearPhotoPath('y2024-2')`: имя руками.
+    //
+    // Обе давали одно и то же: **битая картинка на живой странице при зелёной
+    // сборке и зелёных тестах**. Замерено: подставленный `oa-99` компилировался
+    // (tsc — 0 ошибок), 925 тестов были зелёными, а `public/decor/oa-99.jpg`
+    // на диске не было. То же — с `y9999-9` на главной странице.
+    //
+    // ⚠️ ЧТО ПРОВЕРЯЕМ — ФАКТ, А НЕ НАПИСАНИЕ (линза §3, стыки 28/31): имя файла
+    // сверяется с КАТАЛОГОМ на диске, а не с тем, как оно «похоже» на другие.
+    // Поэтому проверка ловит и опечатку, и удалённый файл, и переименование.
+    const named = handWrittenImageNames(SRC_ROOT, ['decorPath', 'ownDecorPath', 'yearPhotoPath'])
+    const missing: string[] = []
+    for (const { file, helper, name } of named) {
+      // Адрес собирается хелпером: `/decor/<файл>` либо `/years/<имя>.jpg`.
+      const onDisk =
+        helper === 'yearPhotoPath'
+          ? join(YEARS_DIR, `${name}.jpg`)
+          : join(DECOR_DIR, name)
+      if (!existsSync(onDisk)) missing.push(`${file} → ${helper}('${name}')`)
+    }
+    expect(missing).toEqual([])
+  })
+
+  it('имя файла летописи, названное руками, — снимок ИЗ ЛЕТОПИСИ', () => {
+    // ⚠️ ВТОРАЯ СТОРОНА ТОГО ЖЕ ПРАВИЛА. Файл может лежать на диске и при этом
+    // не принадлежать ни одному году: тогда страница показывает снимок, которого
+    // нет в летописи, — то есть «свой» файл без своего года (атрибуция и год
+    // молчат). Поэтому имя сверяется не только с каталогом, но и с ДАННЫМИ
+    // летописи: снимок должен быть объявлен в каком-то году.
+    //
+    // Это ровно тот класс, что закрывали для файлов оформления (линза §3,
+    // стык 28): правило проверяло одну сторону, а вторая оставалась дырой.
+    const chronicle = new Set(YEARS.flatMap((y) => y.photos.map((p) => p.src)))
+    const named = handWrittenImageNames(SRC_ROOT, ['yearPhotoPath'])
+    const orphans = named
+      .filter(({ name }) => !chronicle.has(name))
+      .map(({ file, name }) => `${file} → yearPhotoPath('${name}')`)
+    expect(orphans).toEqual([])
   })
 
   it('владелец не переэкспортируется из другого модуля', () => {
