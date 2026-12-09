@@ -11,7 +11,11 @@
 **Правило:** запись переезжает сюда, когда хвост закрыт; из `PENDING_FOLLOWUPS.md` она не
 выпиливается — там остаётся строка индекса со ссылкой сюда.
 
-## Закрытые хвосты (59)
+## Закрытые хвосты (62)
+
+- [x] **Grant id=16 (ESA_CLIENT_SECRET_KAZANSKAYA) — ACCEPT исполнен 09.10; env-шаг ждёт формы чтения значения (2026-10-04).** — закрыто 09.12 → [completed/grant-id-16-esa-client-secret-kazanskaya-accept.md](completed/grant-id-16-esa-client-secret-kazanskaya-accept.md)
+- [x] **Security-обновление по итогам аудита: `next` 16.3.5 → 16.4.1+, `sharp` → 0.35.5 (2026-11-06).** — закрыто 09.12 → [completed/security-obnovlenie-po-itogam-audita-next-16-3-5-16.md](completed/security-obnovlenie-po-itogam-audita-next-16-3-5-16.md)
+- [x] **Три строки без ответа (эскалация 05.11) (2026-11-06).** — закрыто 09.12 → [completed/tri-stroki-bez-otveta-eskalaciya-05-11.md](completed/tri-stroki-bez-otveta-eskalaciya-05-11.md)
 
 - [x] **Правило разбора даты было одно — а карта сайта разбирала даты ПО-СВОЕМУ; и форма события афиши была объявлена в ТРЁХ модулях (2026-12-06, раунд #1411).** — закрыто 06.12 → [completed/pravilo-razbora-daty-bylo-odno-a-karta-sayta.md](completed/pravilo-razbora-daty-bylo-odno-a-karta-sayta.md)
 - [x] **Ещё один разбор даты мимо общего правила: `lib/seo.ts` → `nextDay` (2026-12-06, раунд #1411, находка при замере).** — закрыто 06.12 → [completed/esche-odin-razbor-daty-mimo-obschego-pravila-lib.md](completed/esche-odin-razbor-daty-mimo-obschego-pravila-lib.md)
