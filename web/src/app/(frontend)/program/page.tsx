@@ -3,6 +3,7 @@ import type { Metadata } from 'next'
 import { festivalJsonLd, jsonLdScript, programFaq, programFaqJsonLd } from '../../../lib/seo'
 import { findPublishedEvents } from '../../../lib/published'
 import type { FestivalEventItem } from '../../../lib/festivalEvent'
+import { VK_SOURCE_RCKD } from '../../../lib/photoSources'
 import { FEST_AFISHA_SOURCE_URL, FEST_CANCELLED, FEST_CANCEL_LEAD, FEST_CANCEL_NOTE, FEST_DATE_SHORT, FEST_DATE_YEAR, FEST_THEME } from '../../../lib/site'
 import { decorPath } from '../../../lib/decorPhotos'
 import { Hero, Figure } from '../_components/Hero'
@@ -120,7 +121,12 @@ export default async function ProgramPage() {
               {FEST_CANCELLED ? 'Официальная афиша 2026 года — праздник отменён, афиша не действует' : 'Официальная афиша праздника'}{' '}
               ·{' '}
               <a href={FEST_AFISHA_SOURCE_URL} rel="noopener noreferrer" target="_blank">
-                источник: РЦКД Малмыж, ВКонтакте
+                {/* Подпись источника — у владельца (`lib/photoSources.ts` →
+                    `VK_SOURCE_RCKD`), а не строкой здесь: копия подписи была
+                    написана руками в JSX-тексте, а сторож «подпись паблика не
+                    пишется руками» знал только форму строкового литерала и
+                    потому её не видел (промт КАРМАНА #0, замер 10.12). */}
+                {`источник: ${VK_SOURCE_RCKD}`}
               </a>
             </figcaption>
           </figure>

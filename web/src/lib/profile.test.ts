@@ -1,8 +1,12 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
 import { describe, expect, it } from 'vitest'
 
 import { VisitorFacts } from '../collections/VisitorFacts'
 import { ESA_SUB_FIELD } from '../fields/esaSub'
 
+import { relPath, sourceFiles, withoutComments } from './testSupport'
 import {
   collapseFacts,
   deleteProfileOutcome,
@@ -406,5 +410,52 @@ describe('поля факта — из общего места', () => {
     expect(seen[0]).toEqual({
       and: [{ esaSub: { equals: 'sub-1' } }, { factKey: { equals: 'children_count' } }],
     })
+  })
+})
+
+// ── Поиск записи посетителя — одно правило на модуль ─────────────────────────
+//
+// ⚠️ БЫЛО (промт КАРМАНА #0, замер 10.12). Правило «найти запись посетителя
+// по идентификатору ЕСА» было написано руками ДВАЖДЫ в одном файле: в
+// помощнике `findVisitor` и ещё раз в `deleteProfile` — тот же запрос,
+// побайтно: та же коллекция, тот же отбор (`esaSubWhere`), тот же предел, тот
+// же `overrideAccess`, тот же первый документ.
+//
+// ⚠️ ЧЕМ ЭТО ОПЛАЧЕНО. Расхождение копий молчаливое: правка одной (например,
+// «искать по `sub` и по дате») оставляла вторую старой, а ломается ровно то,
+// что читает человек: удаление профиля переставало удалять запись посетителя —
+// и та оставалась в базе навсегда.
+//
+// ⚠️ ПОЧЕМУ СТОРОЖ СЧИТАЕТ, А НЕ ИЩЕТ (линза §3, стык 34). Копия жила ВНУТРИ
+// файла-владельца, то есть читалась как «просто ещё один запрос», а правилом не
+// выглядела. Проверка «владелец один» такой копии не видит — она ищет нарушителя
+// ВНЕ владельца. Поэтому здесь считается, сколько раз запрос написан в проекте:
+// у владельца — РОВНО ОДИН раз, у остальных — НИ РАЗУ.
+//
+// ⚠️ СТОРОЖ СМОТРИТ ФАКТ, А НЕ ОДНО НАПИСАНИЕ. Признак копии — пара «коллекция
+// `visitors` + общий отбор `esaSubWhere(...)»», то есть запрос записи
+// посетителя. Другая форма копии — отбор, написанный без `esaSubWhere` (именем
+// поля руками), — её ловит сторож имени поля (`fields/esaSub.test.ts`).
+describe('поиск записи посетителя — одно правило', () => {
+  const SRC = resolve(process.cwd(), 'src')
+  const OWNER = resolve(SRC, 'lib/profile.ts')
+
+  /** Запрос записи посетителя в файле — сколько раз он там написан. */
+  const visitorQueries = (file: string): number => {
+    const code = withoutComments(readFileSync(file, 'utf8'))
+    return code.match(/collection:\s*'visitors'[\s\S]{0,300}?where:\s*esaSubWhere\(/g)?.length ?? 0
+  }
+
+  it('запрос записи посетителя написан в проекте ровно один раз', () => {
+    const offenders: string[] = []
+    for (const file of sourceFiles(SRC)) {
+      const hits = visitorQueries(file)
+      if (file === OWNER) {
+        if (hits !== 1) offenders.push(`${relPath(file, SRC)}: ${hits} (ожидался 1)`)
+        continue
+      }
+      if (hits > 0) offenders.push(`${relPath(file, SRC)}: ${hits}`)
+    }
+    expect(offenders, 'запрос записи посетителя написан руками вне владельца').toEqual([])
   })
 })

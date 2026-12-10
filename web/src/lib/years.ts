@@ -29,6 +29,8 @@ import {
   VK_POST_2023,
   VK_POST_2025,
   VK_POST_AFISHA_2026,
+  type PhotoCredit,
+  type PhotoSourceLink,
 } from './photoSources'
 
 export type YearPhoto = {
@@ -36,11 +38,23 @@ export type YearPhoto = {
   src: string
   alt: string
   caption?: string
-  /** Подпись-атрибуция + ссылка на пост-источник (null — фотоархив оргкомитета) */
-  credit: { label: string; url: string | null }
+  /**
+   * Подпись-атрибуция + ссылка на пост-источник (null — фотоархив оргкомитета).
+   *
+   * ⚠️ ФОРМА — У ВЛАДЕЛЬЦА (`lib/photoSources.ts` → `PhotoCredit`). Раньше она
+   * была объявлена здесь руками, и та же форма была объявлена ещё в трёх
+   * модулях (промт КАРМАНА #0, замер 10.12).
+   */
+  credit: PhotoCredit
 }
 
-export type YearSource = { label: string; url: string }
+/**
+ * Источники года — подпись и адрес публикации.
+ *
+ * ⚠️ Форма — у владельца (`lib/photoSources.ts` → `PhotoSourceLink`): адрес
+ * у источника года всегда есть, и это отличало его от формы снимка.
+ */
+export type YearSource = PhotoSourceLink
 
 export type YearInfo = {
   year: number

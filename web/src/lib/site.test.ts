@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { Users } from '../collections/Users'
 
 import { codeOf, ruleOffenders } from './testSupport'
+import { FEST_TIMEZONE } from './datetime'
 import { YEARS, yearsIndexDescription } from './years'
 
 import {
@@ -55,7 +56,11 @@ describe('формы даты праздника не расходятся', () 
   it('формы называют один и тот же день недели', () => {
     const weekday = new Date(`${FEST_DATE_ISO}T12:00:00+03:00`).toLocaleDateString('ru-RU', {
       weekday: 'long',
-      timeZone: 'Europe/Moscow',
+      // Часовой пояс — у владельца (`lib/datetime.ts` → `FEST_TIMEZONE`), а не
+      // строкой здесь: копия значения разъезжается молча (тест проверял бы
+      // старый пояс, а сайт считал бы по новому) — и владелец оставался бы
+      // «никем не используемым» (промт КАРМАНА #0, замер 10.12).
+      timeZone: FEST_TIMEZONE,
     })
     // «суббота» → «суббот», чтобы совпало и с «в субботу» предложной формы.
     const stem = weekday.slice(0, -1)
@@ -325,7 +330,25 @@ describe('источник официальной афиши — один адр
   // пост-стена (`wall-…`), и видео-пост нарушением не считается.
   it('адрес поста-источника не написан руками больше нигде', () => {
     const offenders = ruleOffenders(SRC_ROOT, (code) => writesAfishaAddress(code), {
-      allowed: [resolve(SRC_ROOT, 'lib/site.ts')],
+      // ⚠️ ИСКЛЮЧЕНИЯ НАЗВАНЫ (промт КАРМАНА #0, замер 10.12).
+      //
+      //   • `lib/site.ts` — владелец адреса;
+      //   • `lib/site.test.ts` — этот файл: он держит «ожидаемую строку»
+      //     контракта, чтобы закрепить её побайтно (строка 339 ниже). Копия
+      //     адреса здесь безопасна: правило «адрес не пишется руками» рядом;
+      //   • `lib/photoSources.test.ts` — сторож реестра публикаций: он тоже
+      //     закрепляет адрес побайтно (список «те же посты»).
+      //
+      // ⚠️ ПОЧЕМУ ОБХОД ВИДИТ ТЕСТЫ. Раньше обход тесты не видел (`sourceFiles`
+      // без `includeTests`), и копия контракта в тесте проходила молча: тест
+      // подставляет окружение или адрес СВОИМ литералом — и зеленеет именно
+      // потому, что повторяет копию, то есть проверяет не то, что в бою.
+      allowed: [
+        resolve(SRC_ROOT, 'lib/site.ts'),
+        resolve(SRC_ROOT, 'lib/site.test.ts'),
+        resolve(SRC_ROOT, 'lib/photoSources.test.ts'),
+      ],
+      includeTests: true,
     })
     expect(offenders).toEqual([])
   })

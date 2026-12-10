@@ -3,6 +3,7 @@ import type { Metadata } from 'next'
 import { IMAGE_CREDITS } from '../../../lib/imageCredits'
 import { uniqueCredits } from '../../../lib/galleryPhotos'
 import { Hero } from '../_components/Hero'
+import { SourceLink } from '../_components/SourceLink'
 import { GALLERY_ATTRIBUTION } from '../../../lib/site'
 import { YEARS } from '../../../lib/years'
 
@@ -73,9 +74,9 @@ export default function CreditsPage() {
                   <span className="c-title">{year.year} год</span>
                   {credits.map((credit) => (
                     <span className="c-meta" key={credit.url}>
-                      <a href={credit.url!} target="_blank" rel="noreferrer noopener">
-                        {credit.label} ↗
-                      </a>
+                      {/* Показ источника — общим компонентом (`_components/SourceLink.tsx`),
+                          как и на остальных страницах с подписью источника. */}
+                      <SourceLink credit={credit} rel="noreferrer noopener" suffix=" ↗" />
                     </span>
                   ))}
                 </li>
