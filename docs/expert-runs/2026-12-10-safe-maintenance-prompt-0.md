@@ -165,8 +165,19 @@ HTML, то есть это видимый вывод; **прод, секреты
 
 ## 7. Приёмка
 
-PR — ветка `refactor/photo-source-single-owner` от свежего `origin/main` (`0fee526`).
-Гейт CI: gitleaks, lint, lint CSS, typecheck, тесты (против живой `postgres:17`), сборка.
+**PR #293** — ветка `refactor/photo-source-single-owner` от свежего `origin/main` (`0fee526`),
+слит сквошем, merge-коммит **`315799c`** (10.12 00:25 UTC).
+
+- **Гейт CI `48439340045`** — **зелёный**, 1m30s: gitleaks «no leaks found»,
+  lint 0 errors / 25 базовых warnings, lint CSS чисто, typecheck ✓, тесты ✓ (против живой
+  `postgres:17`), сборка ✓.
+- **Выкат на прод `48439673125`** — **зелёный**, 1m48s: migration guard «новых миграций нет»,
+  сборка standalone ✓, клиентский секрет ЕСА в env-файл юнита ✓, ship artifact + restart ✓,
+  смоук ✓ (маршруты `/`, `/program`, `/map`, `/admin` + содержимое из БД), G231 ✓, зеркало
+  секретов ✓.
+- **Ветка снесена самой** — локально и на origin, **без** `--delete-branch` при мерже (грабля
+  M237). Всё на `origin/main` `315799c`, открытых PR нет.
+
 Решение за человеком (ADR-0002).
 
 ## 8. Что ушло в опыт проекта
