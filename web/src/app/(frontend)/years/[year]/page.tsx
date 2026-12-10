@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation'
 import { decorPath, yearPhotoPath } from '../../../../lib/decorPhotos'
 import { YEARS, getYearInfo, yearsWithPage } from '../../../../lib/years'
 import { Hero } from '../../_components/Hero'
+import { SourceLink } from '../../_components/SourceLink'
 
 export const dynamicParams = false
 
@@ -69,13 +70,9 @@ export default async function YearPage({ params }: { params: Promise<{ year: str
               <img src={yearPhotoPath(ph.src)} alt={ph.alt} loading="lazy" />
               <figcaption>
                 {ph.caption ? `${ph.caption} · ` : ''}
-                {ph.credit.url ? (
-                  <a href={ph.credit.url} rel="noopener noreferrer" target="_blank">
-                    {ph.credit.label}
-                  </a>
-                ) : (
-                  ph.credit.label
-                )}
+                {/* Показ источника — общим компонентом (`_components/SourceLink.tsx`),
+                    как и на остальных страницах с подписью источника. */}
+                <SourceLink credit={ph.credit} rel="noopener noreferrer" />
               </figcaption>
             </figure>
           ))}
@@ -96,9 +93,7 @@ export default async function YearPage({ params }: { params: Promise<{ year: str
               <ul>
                 {info.sources.map((s) => (
                   <li key={s.url}>
-                    <a href={s.url} rel="noopener noreferrer" target="_blank">
-                      {s.label}
-                    </a>
+                    <SourceLink credit={s} rel="noopener noreferrer" />
                   </li>
                 ))}
               </ul>

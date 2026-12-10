@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 
 import { Hero } from '../_components/Hero'
+import { SourceLink } from '../_components/SourceLink'
 import { galleryStories, uniqueCredits } from '../../../lib/galleryPhotos'
 import { findPublished } from '../../../lib/published'
 
@@ -78,13 +79,9 @@ export default async function GalleryPage() {
               {uniqueCredits(s.photos).map((credit, i) => (
                 <span key={credit.url ?? credit.label}>
                   {i > 0 ? ' · ' : ''}
-                  {credit.url ? (
-                    <a href={credit.url} rel="nofollow noopener noreferrer" target="_blank">
-                      {credit.label}
-                    </a>
-                  ) : (
-                    credit.label
-                  )}
+                  {/* Показ источника — общим компонентом (`_components/SourceLink.tsx`),
+                      как и на остальных страницах с подписью источника. */}
+                  <SourceLink credit={credit} rel="nofollow noopener noreferrer" />
                 </span>
               ))}
               . Подробнее — <Link href="/istochniki-foto">источники фотографий</Link>.

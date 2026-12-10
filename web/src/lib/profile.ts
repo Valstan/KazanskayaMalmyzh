@@ -257,6 +257,33 @@ export const loadFacts = async (payload: Payload, sub: string): Promise<VisitorF
   collapseFacts(await findFactRows(payload, sub))
 
 /**
+ * Запись посетителя по идентификатору ЕСА — ОДНО правило на модуль.
+ *
+ * ⚠️ БЫЛО ДВА МЕСТА (промт КАРМАНА #0, замер 10.12). Поиск записи посетителя
+ * был написан руками дважды в этом же файле: здесь (помощник `findVisitor`) и
+ * ещё раз в `deleteProfile` — тот же запрос, побайтно: та же коллекция, тот же
+ * отбор (`esaSubWhere`), тот же предел, тот же `overrideAccess`, тот же первый
+ * документ.
+ *
+ * Расхождение копий молчаливое: правка одной (например, смена отбора на «по
+ * `sub` и по дате») оставляла вторую старой, а ломалось ровно то, что читает
+ * человек: удаление профиля переставало удалять запись посетителя, и та
+ * оставалась в базе навсегда.
+ */
+const findVisitor = async (
+  store: VisitorFinder,
+  sub: string,
+): Promise<VisitorRow | undefined> => {
+  const found = await store.find({
+    collection: 'visitors',
+    where: esaSubWhere(sub),
+    limit: 1,
+    overrideAccess: true,
+  })
+  return found.docs[0]
+}
+
+/**
  * Удаление профиля: факты и запись посетителя. Порядок именно такой — сначала
  * факты, потом посетитель: если падение между шагами, останется висящая
  * запись посетителя без фактов (её видно только админу), а не факты без
@@ -264,6 +291,10 @@ export const loadFacts = async (payload: Payload, sub: string): Promise<VisitorF
  *
  * ⚠️ Факты берутся БЕЗ свёртки: удалить надо все строки, включая дубли —
  * иначе «удалить профиль» оставил бы после себя половину записи.
+ *
+ * ⚠️ Запись посетителя ищется тем же правилом, что и при входе (`findVisitor`):
+ * раньше запрос был написан здесь руками — вторая копия одного правила в
+ * одном файле (промт КАРМАНА #0, замер 10.12).
  */
 export const deleteProfile = async (payload: Payload, sub: string): Promise<void> => {
   const facts = await findFactRows(payload, sub)
@@ -275,13 +306,7 @@ export const deleteProfile = async (payload: Payload, sub: string): Promise<void
     })
   }
 
-  const visitors = await payload.find({
-    collection: 'visitors',
-    where: esaSubWhere(sub),
-    limit: 1,
-    overrideAccess: true,
-  })
-  const visitor = visitors.docs[0] as { id: string | number } | undefined
+  const visitor = await findVisitor({ find: (args) => payload.find(args) }, sub)
   if (visitor) {
     await payload.delete({
       collection: 'visitors',
@@ -350,17 +375,18 @@ export type VisitorStore = {
   }) => Promise<unknown>
 }
 
-const findVisitor = async (
-  store: VisitorStore,
-  sub: string,
-): Promise<VisitorRow | undefined> => {
-  const found = await store.find({
-    collection: 'visitors',
-    where: esaSubWhere(sub),
-    limit: 1,
-    overrideAccess: true,
-  })
-  return found.docs[0]
+/**
+ * Только поиск записи посетителя — отдельный тип.
+ *
+ * ⚠️ Зачем (промт КАРМАНА #0, замер 10.12). Правило «найти запись посетителя
+ * по `sub`» нужно и при входе (`touchVisitor`), и при удалении профиля
+ * (`deleteProfile`) — а раньше оно было написано руками дважды. Чтобы правило
+ * жило в одном месте, его помощник (`findVisitor`) должен принимать только то,
+ * что ему нужно, — иначе удаление профиля зависело бы от лишнего (создания и
+ * обновления записи).
+ */
+export type VisitorFinder = {
+  find: VisitorStore['find']
 }
 
 /**

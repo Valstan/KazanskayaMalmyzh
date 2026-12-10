@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { galleryStories, storyRefCount, uniqueCredits } from './galleryPhotos'
+import { VK_POST_2016, VK_POST_2023, VK_POST_2025, VK_SOURCE_FIRST_MALMYZH, VK_SOURCE_RCKD } from './photoSources'
 import { GALLERY_ATTRIBUTION } from './site'
 
 describe('галерея историями', () => {
@@ -54,19 +55,16 @@ describe('атрибуция фотографий', () => {
 
   it('посты одного паблика не схлопываются: подпись одна, публикации разные', () => {
     const credits = uniqueCredits([
-      { credit: { label: 'РЦКД Малмыж, ВКонтакте', url: 'https://vk.com/wall-217788511_4081' } },
-      { credit: { label: 'РЦКД Малмыж, ВКонтакте', url: 'https://vk.com/wall-217788511_745' } },
+      { credit: { label: VK_SOURCE_RCKD, url: VK_POST_2025.url } },
+      { credit: { label: VK_SOURCE_RCKD, url: VK_POST_2023.url } },
     ])
-    expect(credits.map((c) => c.url)).toEqual([
-      'https://vk.com/wall-217788511_4081',
-      'https://vk.com/wall-217788511_745',
-    ])
+    expect(credits.map((c) => c.url)).toEqual([VK_POST_2025.url, VK_POST_2023.url])
   })
 
   it('один и тот же пост дважды в список не попадает', () => {
     const credits = uniqueCredits([
-      { credit: { label: 'Первый Малмыжский, ВКонтакте', url: 'https://vk.com/wall-86517261_108514' } },
-      { credit: { label: 'Первый Малмыжский, ВКонтакте', url: 'https://vk.com/wall-86517261_108514' } },
+      { credit: { label: VK_SOURCE_FIRST_MALMYZH, url: VK_POST_2016.url } },
+      { credit: { label: VK_SOURCE_FIRST_MALMYZH, url: VK_POST_2016.url } },
     ])
     expect(credits).toHaveLength(1)
   })

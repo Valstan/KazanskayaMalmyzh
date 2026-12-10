@@ -1,6 +1,7 @@
 import { ownDecorPath, yearPhotoPath, type OwnDecorFile } from './decorPhotos'
 import { GALLERY_ATTRIBUTION } from './site'
-import { YEARS, type YearPhoto } from './years'
+import { type PhotoCredit } from './photoSources'
+import { YEARS } from './years'
 
 // Фотографии праздника из фотоархива оргкомитета Ярмарки Казанской (предоставлены
 // владельцем сайта). Это собственные снимки организаторов — публикуются с общей
@@ -22,7 +23,16 @@ export type StoryPhoto = {
   alt: string
   caption: string
   year: number
-  credit: YearPhoto['credit']
+  /**
+   * Источник снимка — та же форма, что и у владельца (`lib/photoSources.ts` →
+   * `PhotoCredit`).
+   *
+   * ⚠️ Раньше здесь стояло `YearPhoto['credit']` — то есть форма бралась из
+   * летописи, а у самой формы было ещё и своё объявление в этом файле
+   * (`PhotoCredit`), и третий вызов — в `lib/years.ts`. Один контракт в трёх
+   * объявлениях (промт КАРМАНА #0, замер 10.12).
+   */
+  credit: PhotoCredit
 }
 
 export type GalleryStory = {
@@ -155,9 +165,6 @@ export function storyRefCount(): number {
 
 // ── Атрибуция: уникальные источники ─────────────────────────────────────────
 
-/** Подпись-атрибуция и ссылка на пост-источник (null — фотоархив оргкомитета). */
-export type PhotoCredit = { label: string; url: string | null }
-
 /**
  * Уникальные источники фотографий — по ССЫЛКЕ.
  *
@@ -175,6 +182,10 @@ export type PhotoCredit = { label: string; url: string | null }
  * Правило одно на обе страницы: `/gallery` (строка источников под историей) и
  * `/istochniki-foto` (подбор по годам). Раньше они различались: вторая
  * дедуплицировала по ссылке, первая — по подписи.
+ *
+ * ⚠️ ФОРМА ИСТОЧНИКА — У ВЛАДЕЛЬЦА (`lib/photoSources.ts` → `PhotoCredit`).
+ * Раньше она была объявлена здесь, и та же форма — ещё в двух модулях
+ * (промт КАРМАНА #0, замер 10.12).
  */
 export const uniqueCredits = (photos: { credit: PhotoCredit }[]): PhotoCredit[] => {
   const seen = new Set<string>()

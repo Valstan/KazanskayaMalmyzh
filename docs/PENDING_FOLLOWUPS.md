@@ -5,7 +5,11 @@
 > [`COMPLETED.md`](COMPLETED.md).
 > Найти запись — по названию: строка индекса ниже, тело — по тому же названию в своём доме.
 
-## Открытые хвосты (62)
+## Открытые хвосты (64)
+
+- [ ] **Три разных `rel` у ссылки на источник фотографии (`/years/<год>`, `/gallery`, `/istochniki-foto`) — свести к одному или оставить как есть (2026-12-10, раунд #0, находка при разведке).** → [pending/tri-raznyh-rel-svedeni-k-odnomu-reshenie-za-vladelcem.md](pending/tri-raznyh-rel-svedeni-k-odnomu-reshenie-za-vladelcem.md)
+
+- [ ] **Мёртвый код: инвентаризация доказана — неиспользуемая зависимость `prettier`, ~120 строк мёртвого CSS, поле `category` афиши, 54 экспорта без ссылок; снять может только владелец (2026-12-10, раунд #0).** → [pending/mertvyy-kod-inventarizatsiya-2026-12-10.md](pending/mertvyy-kod-inventarizatsiya-2026-12-10.md)
 
 - [ ] **Нарушение уникальности распознаётся сравнением с английским предложением `Value must be unique`, а Payload отдаёт его переведённым — при включённой русской локализации проверка перестаёт видеть гонку подписки (2026-12-09, раунд #1459, находка при разведке; сегодня не стреляет — локализация не включена).** → [pending/unikalnoe-narushenie-raspoznaetsya-po-angliskomu-literalu.md](pending/unikalnoe-narushenie-raspoznaetsya-po-angliskomu-literalu.md)
 
