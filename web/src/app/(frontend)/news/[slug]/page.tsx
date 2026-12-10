@@ -6,9 +6,8 @@ import { Hero } from '../../_components/Hero'
 import { PostDate } from '../../_components/PostDate'
 import { RubricBadge } from '../../_components/RubricBadge'
 import { RichText } from '../../../../lib/RichText'
-import { findPostBySlug, mediaMapOf, postDate, postGalleryPhotos } from '../../../../lib/posts'
+import { findPostBySlug, mediaMapOf, originHref, postDate, postGalleryPhotos } from '../../../../lib/posts'
 import { postPath } from '../../../../lib/postAddress'
-import { postSourceUrlOf } from '../../../../fields/postSource'
 import type { Media } from '../../../../payload-types'
 
 export const dynamic = 'force-dynamic'
@@ -66,7 +65,19 @@ export default async function PostPage({ params }: Args) {
   // Ссылка на оригинал — тем же владельцем, что и лента (`lib/posts.ts`):
   // правило «где в посте ссылка на оригинал» одно, а не два (промт КАРМАНА
   // #1239).
-  const originUrl = postSourceUrlOf(post)
+  //
+  // ⚠️ Адрес — ПО ПРАВИЛУ БЕЗОПАСНОСТИ URL ПЛАТФОРМЫ (промт КАРМАНА #0, замер
+  // 10.12). Раньше здесь стояло сырое `postSourceUrlOf(post)`, то есть значение
+  // поля `source.sourceUrl` шло в `href` как есть. А это значение пишет
+  // приёмник конвейера (тело запроса) и редактор в админке — то есть задаёт его
+  // внешний конвейер или человек, а правило безопасности URL в проекте есть, и
+  // оно платформенное (`safeHref` = `sanitizeUrl` из `payload/shared`).
+  //
+  // То есть правило было применено к ссылке в ТЕКСТЕ материала
+  // (`lib/RichText.tsx` → `safeHref`), а к этой — нет: разъезд молчаливый.
+  // Проверка при сохранении (`validateUrl` у Payload) опасные схемы не отсекает
+  // (замерено на 3.90.1), то есть правило обязано быть и на выводе.
+  const originUrl = originHref(post)
 
   return (
     <main className="page page--inner page--news page--post">

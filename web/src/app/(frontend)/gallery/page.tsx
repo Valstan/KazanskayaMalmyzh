@@ -3,7 +3,7 @@ import Link from 'next/link'
 
 import { Hero } from '../_components/Hero'
 import { SourceLink } from '../_components/SourceLink'
-import { galleryStories, uniqueCredits } from '../../../lib/galleryPhotos'
+import { galleryStories, uniqueCredits, creditKey } from '../../../lib/galleryPhotos'
 import { findPublished } from '../../../lib/published'
 
 // Альбомы приходят из БД — по той же причине, что на /program и /map (G203).
@@ -77,7 +77,7 @@ export default async function GalleryPage() {
             <p className="muted story__credits">
               Фото:{' '}
               {uniqueCredits(s.photos).map((credit, i) => (
-                <span key={credit.url ?? credit.label}>
+                <span key={creditKey(credit)}>
                   {i > 0 ? ' · ' : ''}
                   {/* Показ источника — общим компонентом (`_components/SourceLink.tsx`),
                       как и на остальных страницах с подписью источника. */}

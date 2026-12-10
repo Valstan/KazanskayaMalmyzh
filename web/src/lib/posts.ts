@@ -1,10 +1,10 @@
 import type { Media, Post } from '../payload-types'
 
 import { findPublished } from './published'
-import { inlineMediaIds } from './RichText'
+import { inlineMediaIds, safeHref } from './RichText'
 import { postAddress, postIdFromAddress } from './postAddress'
 import { PUBLISHED_AT_FIELD } from '../fields/publishedAt'
-import { POST_SOURCE_URL_FIELD, postSourceUrlOf } from '../fields/postSource'
+import { POST_SOURCE_URL_FIELD, postSourceUrlOf, type PostSourceFields } from '../fields/postSource'
 
 // Доступ к новостям для страниц /news и главной. Читает только опубликованное;
 // на пустой БД (CI, dev без базы) возвращает пусто, а не падает — страницы
@@ -150,6 +150,42 @@ export const postDate = (post: {
   date?: string | null
   publishedAt?: string | null
 }): string | null => post.date ?? post[PUBLISHED_AT_FIELD] ?? null
+
+/**
+ * Адрес ссылки «Источник» (публикация во ВКонтакте) — ПО ПРАВИЛУ БЕЗОПАСНОСТИ
+ * URL ПЛАТФОРМЫ.
+ *
+ * ⚠️ ПОЧЕМУ ПРАВИЛО, А НЕ «СЫРОЕ ЗНАЧЕНИЕ» (промт КАРМАНА #0, замер 10.12).
+ *
+ * Значение берётся из поля `posts.source.sourceUrl`, а его пишет **приёмник
+ * конвейера** (`/api/ingest/posts` — тело запроса) и **редактор в админке**
+ * (поле не `readOnly`). То есть это данные, которые может задать человек или
+ * внешний конвейер.
+ *
+ * А правило безопасности URL в проекте ЕСТЬ, и оно — платформенное:
+ * `safeHref` = `sanitizeUrl` из `payload/shared`, тот же список схем, что у
+ * Payload в его собственном серверном рендерере ссылки (http/https/mailto/tel
+ * и относительные адреса; остальное — `#`). Проверка при СОХРАНЕНИИ (`validateUrl`
+ * у Payload) не отсекает опасные схемы — замерено на Payload 3.90.1:
+ * `validateUrl('javascript:alert(1)')` → `true`. То есть правило обязано быть
+ * и на выводе.
+ *
+ * И оно на выводе ЕСТЬ — но только для одной ссылки: ссылка в ТЕКСТЕ материала
+ * (`lib/RichText.tsx` → `safeHref`). А ссылка «Источник» шла в `href` СЫРЫМ
+ * значением поля. То есть одно правило было применено к одной форме ссылки, а
+ * ко второй — нет: разъезд молчаливый (ни сборка, ни тесты его не видят).
+ *
+ * Побайтно прежний вывод: для обычного адреса `sanitizeUrl` отдаёт его без
+ * изменений, а ссылки без адреса (пусто, null) не показываются вовсе — как и
+ * было.
+ */
+export const originHref = (post: { source?: PostSourceFields | null }): string | null => {
+  const url = postSourceUrlOf(post)
+  // Адреса нет — и ссылки нет. Пустая строка — это тоже «адреса нет»
+  // (`??` её не поймал бы, а адрес-то пустой).
+  if (!url) return null
+  return safeHref(url)
+}
 
 export const toCard = (post: Post): PostCard => ({
   id: post.id,
