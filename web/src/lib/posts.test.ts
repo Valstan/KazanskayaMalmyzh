@@ -5,18 +5,23 @@
 // нет в vitest-конфиге, то есть модуль нельзя было проверить без БД. Теперь
 // чтение published живёт в `lib/published.ts` (один хелпер на все публичные
 // страницы), а `posts.ts` берёт только чистые функции — и проверяется без БД.
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import {
   POSTS_PER_PAGE,
+  originHref,
   postDate,
   postGalleryPhotos,
   toCard,
 } from './posts'
 import { RichText } from './RichText'
 import { RUBRIC_LABEL } from './rubrics'
+import { codeOf } from './testSupport'
 import type { Post } from '../payload-types'
 
 const post = (over: Partial<Post> = {}): Post =>
@@ -295,5 +300,79 @@ describe('дата материала', () => {
 
   it('лента берёт ту же дату, что и страница материала', () => {
     expect(toCard(post({ date: null })).date).toBe(postDate(post({ date: null })))
+  })
+})
+
+// ── Ссылка «Источник»: адрес — по правилу безопасности URL платформы ─────────
+//
+// ⚠️ ЧТО БЫЛО (промт КАРМАНА #0, замер 10.12). Ссылка «Источник» на странице
+// материала шла в `href` СЫРЫМ значением поля `source.sourceUrl`. А это значение
+// пишет приёмник конвейера (тело запроса `/api/ingest/posts`) и редактор в
+// админке (поле не `readOnly`) — то есть задаёт его внешний конвейер или
+// человек.
+//
+// Правило безопасности URL в проекте ЕСТЬ, и оно платформенное: `safeHref` =
+// `sanitizeUrl` из `payload/shared` (http/https/mailto/tel и относительные
+// адреса; остальное — `#`). Проверка при СОХРАНЕНИИ (`validateUrl` у Payload)
+// опасные схемы НЕ отсекает — замерено на Payload 3.90.1:
+// `validateUrl('javascript:alert(1)')` → `true`. То есть правило обязано быть и
+// на выводе.
+//
+// И оно на выводе было — но только для одной ссылки: ссылки в ТЕКСТЕ материала
+// (`lib/RichText.tsx` → `safeHref`). То есть одно правило было применено к одной
+// форме ссылки, а ко второй — нет. Разъезд молчаливый: ни сборка, ни тесты его
+// не видят.
+//
+// Красный прогон этого блока ДО правки: страница отдавала сырое значение поля,
+// то есть `originHref` не существовало, а `href` собирался из `postSourceUrlOf`.
+//
+// React 19 сам блокирует `javascript:` в `href` (`react-dom` → `sanitizeURL`:
+// «React has blocked a javascript: URL as a security precaution»), но `data:`
+// он не блокирует — а правило платформы отсекает и то, и другое.
+describe('ссылка «Источник» — адрес по правилу безопасности URL', () => {
+  it('обычный адрес проходит без изменений', () => {
+    expect(originHref({ source: { vkPostId: '-1_1', sourceUrl: 'https://vk.com/wall-1_1' } })).toBe(
+      'https://vk.com/wall-1_1',
+    )
+    expect(originHref({ source: { vkPostId: '-1_1', sourceUrl: 'http://vk.com/wall-1_1' } })).toBe(
+      'http://vk.com/wall-1_1',
+    )
+  })
+
+  it('опасная схема отвергается правилом платформы', () => {
+    expect(originHref({ source: { vkPostId: '-1_1', sourceUrl: 'javascript:alert(1)' } })).toBe('#')
+    expect(
+      originHref({
+        source: {
+          vkPostId: '-1_1',
+          sourceUrl: 'data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==',
+        },
+      }),
+    ).toBe('#')
+    expect(originHref({ source: { vkPostId: '-1_1', sourceUrl: 'vbscript:msgbox(1)' } })).toBe('#')
+  })
+
+  it('адреса нет — и ссылки нет', () => {
+    expect(originHref({})).toBeNull()
+    expect(originHref({ source: null })).toBeNull()
+    expect(originHref({ source: { vkPostId: '-1_1', sourceUrl: null } })).toBeNull()
+    // Пустая строка — это тоже «адреса нет»: `??` её не поймал бы.
+    expect(originHref({ source: { vkPostId: '-1_1', sourceUrl: '' } })).toBeNull()
+  })
+
+  // ⚠️ ПРАВИЛО ПРИМЕНЕНО К ССЫЛКЕ, А НЕ ТОЛЬКО К ЗНАЧЕНИЮ. Страница материала
+  // берёт адрес правилом (`originHref`), а не читает поле руками: иначе правило
+  // снова обошли бы — молча, без ошибки.
+  //
+  // Сторож смотрит КОД, а не комментарий (линза §3, стык 28): в комментарии
+  // правила имя прежней формы названо намеренно — как объяснение, почему
+  // правило вообще понадобилось. Проверка исходника целиком поймала бы и это
+  // упоминание, то есть проверяла бы не факт, а написание.
+  it('страница материала берёт ссылку правилом, а не читает поле руками', () => {
+    const page = codeOf(
+      resolve(dirname(fileURLToPath(import.meta.url)), '../app/(frontend)/news/[slug]/page.tsx'),
+    )
+    expect(page).toContain('originHref(post)')
+    expect(page).not.toContain('postSourceUrlOf')
   })
 })

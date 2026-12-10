@@ -51,6 +51,63 @@ describe('чтение опубликованного', () => {
     expect(calls[0]).toEqual({ collection: 'gallery', where: { _status: { equals: 'published' } } })
   })
 
+  // ⚠️ ПРЕДЕЛ НОЛЬ — ЭТО ПРЕДЕЛ, А НЕ «ПРЕДЕЛА НЕТ» (промт КАРМАНА #0, замер
+  // 10.12).
+  //
+  // Проверка предела была на ИСТИННОСТЬ (`limit ? { limit } : {}`), а ноль —
+  // ложное значение, то есть ключ `limit` отбрасывался и Payload подставлял
+  // свой предел по умолчанию (10). То есть страница, попросившая «ноль
+  // записей», получала десять.
+  //
+  // Замерено на живом коде до правки: `readPublished(reader, { limit: 0 })`
+  // уходил в базу БЕЗ ключа `limit`:
+  //
+  //   limit: 0   -> {"collection":"events","where":{"_status":{"equals":"published"}}}
+  //   limit: 5   -> {"collection":"events","where":{…},"limit":5,"depth":0}
+  //
+  // Красный прогон этого теста ДО правки: `expected { …, limit: 0 } to deeply
+  // equal { … }` — ключа `limit` не было.
+  it('предел 0 доходит до запроса, а не отбрасывается как «нет предела»', async () => {
+    const calls: unknown[] = []
+    const reader: PublishedReader = {
+      find: async (args) => {
+        calls.push(args)
+        return { docs: [] }
+      },
+    }
+
+    await readPublished(reader, { collection: 'events', limit: 0 })
+
+    expect(calls[0]).toEqual({
+      collection: 'events',
+      where: { _status: { equals: 'published' } },
+      limit: 0,
+    })
+  })
+
+  // ⚠️ СОСЕДНИЙ ПРЕДЕЛ ПРОВЕРЯЕТСЯ ТОЧНО ТАК ЖЕ (промт КАРМАНА #0). `depth` —
+  // тоже предел, и он проверяется на «задан ли», а не на истинность: `depth:
+  // 0` проходит и в запрос доходит. Раньше два предела в одном литерале
+  // проверялись по-разному, и одно из них на ноле вело себя не так, как
+  // обещает.
+  it('предел глубины 0 — тоже заданный предел', async () => {
+    const calls: unknown[] = []
+    const reader: PublishedReader = {
+      find: async (args) => {
+        calls.push(args)
+        return { docs: [] }
+      },
+    }
+
+    await readPublished(reader, { collection: 'gallery', depth: 0 })
+
+    expect(calls[0]).toEqual({
+      collection: 'gallery',
+      where: { _status: { equals: 'published' } },
+      depth: 0,
+    })
+  })
+
   it('отказ не роняет страницу, но виден в журнале', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const reader: PublishedReader = {

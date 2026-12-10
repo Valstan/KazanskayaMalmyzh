@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { galleryStories, storyRefCount, uniqueCredits } from './galleryPhotos'
+import { galleryStories, storyRefCount, uniqueCredits, creditKey } from './galleryPhotos'
 import { VK_POST_2016, VK_POST_2023, VK_POST_2025, VK_SOURCE_FIRST_MALMYZH, VK_SOURCE_RCKD } from './photoSources'
 import { GALLERY_ATTRIBUTION } from './site'
 
@@ -75,6 +75,45 @@ describe('атрибуция фотографий', () => {
       { credit: { label: GALLERY_ATTRIBUTION, url: null } },
     ])
     expect(credits).toEqual([{ label: GALLERY_ATTRIBUTION, url: null }])
+  })
+
+  // ⚠️ ИСТОЧНИК БЕЗ АДРЕСА РАЗЛИЧАЕТСЯ ПОДПИСЬЮ (промт КАРМАНА #0, замер
+  // 10.12).
+  //
+  // Правило «у источника есть адрес — покажи ссылку, нет адреса — подпись» в
+  // проекте проверялось ДВУМЯ способами: `SourceLink` (`!credit.url`, то есть
+  // пустая строка = «адреса нет») и `uniqueCredits` (`url ?? …`, то есть пустая
+  // строка = «адрес есть»). Из-за этого два источника без адреса, но с РАЗНЫМИ
+  // подписями схлопывались в один, и подпись второго МОЛЧА исчезала со
+  // страницы: ни ошибки, ни записи в журнал.
+  //
+  // Красный прогон этого теста ДО правки: `expected [ { label: 'Архив А' } ] to
+  // deeply equal [ { label: 'Архив А' }, { label: 'Архив Б' } ]` — второй
+  // источник был потерян.
+  it('два источника без адреса, но с разными подписями — это два источника', () => {
+    const credits = uniqueCredits([
+      { credit: { label: 'Архив А', url: '' } },
+      { credit: { label: 'Архив Б', url: '' } },
+    ])
+    expect(credits.map((c) => c.label)).toEqual(['Архив А', 'Архив Б'])
+  })
+
+  // ⚠️ ТО ЖЕ ПРАВИЛО — ДЛЯ КЛЮЧА ПОКАЗА. Ключ элемента на странице галереи
+  // считался по той же форме (`credit.url ?? credit.label`), то есть у источника
+  // без адреса ключ был пустым — а у двух таких источников он совпадал, и React
+  // получал одинаковые ключи. Теперь ключ — тем же правилом (`creditKey`).
+  it('ключ источника — адрес, а если адреса нет — подпись', () => {
+    expect(creditKey({ label: 'Архив А', url: '' })).toBe('label:Архив А')
+    expect(creditKey({ label: 'Архив А', url: null })).toBe('label:Архив А')
+    expect(creditKey({ label: VK_SOURCE_RCKD, url: VK_POST_2025.url })).toBe(VK_POST_2025.url)
+  })
+
+  it('одинаковый источник без адреса — по-прежнему один', () => {
+    const credits = uniqueCredits([
+      { credit: { label: GALLERY_ATTRIBUTION, url: '' } },
+      { credit: { label: GALLERY_ATTRIBUTION, url: '' } },
+    ])
+    expect(credits).toHaveLength(1)
   })
 })
 

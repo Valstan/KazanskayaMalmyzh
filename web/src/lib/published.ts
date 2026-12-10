@@ -76,12 +76,26 @@ export const readPublished = async <TSlug extends DraftedCollection>(
   reader: PublishedReader,
   { collection, where, sort, limit, depth }: PublishedQuery<TSlug>,
 ): Promise<DataFromCollectionSlug<TSlug>[]> => {
+  // ⚠️ ПРЕДЕЛ — ПО «ЗАДАН ЛИ», А НЕ ПО ИСТИННОСТИ (промт КАРМАНА #0, замер
+  // 10.12). Проверка `limit ? …` отбрасывала НОЛЬ: а ноль — это заданный предел
+  // («покажи ноль записей»), то есть ровно то, о чём просил вызывающий.
+  //
+  // Замерено на живом коде до правки: `readPublished(reader, { limit: 0 })`
+  // уходил в базу БЕЗ ключа `limit` вообще, и Payload подставлял свой предел по
+  // умолчанию (`payload/dist/collections/config/defaults.js` → `defaultLimit:
+  // 10`) — то есть публичная страница, попросившая «ноль записей», получала
+  // ДЕСЯТЬ. Соседний `depth` проверяется на `!== undefined` — то есть внутри
+  // одного литерала два предела проверялись ПО-РАЗНОМУ, и одно из них на
+  // ноле вело себя не так, как обещает.
+  //
+  // Поведение нынешних вызовов не меняется: предел либо задан (в том числе
+  // нулём), либо не задан вовсе — тогда ключа в запросе нет, как и было.
   try {
     const res = await reader.find({
       collection,
       where: publishedWhere(where),
       ...(sort ? { sort } : {}),
-      ...(limit ? { limit } : {}),
+      ...(limit !== undefined ? { limit } : {}),
       ...(depth !== undefined ? { depth } : {}),
     })
     return res.docs as DataFromCollectionSlug<TSlug>[]

@@ -11,7 +11,9 @@
 **Правило:** запись переезжает сюда, когда хвост закрыт; из `PENDING_FOLLOWUPS.md` она не
 выпиливается — там остаётся строка индекса со ссылкой сюда.
 
-## Закрытые хвосты (62)
+## Закрытые хвосты (63)
+
+- [x] **Чтение опубликованного с пределом `0` возвращало предел Payload по умолчанию (10): проверка предела была сделана на истинность, а не на «задан ли» (2026-12-09, раунд #1459, находка при разведке).** — закрыто 10.12 → [completed/limit-zero-v-chitke-opublikovannogo-otvergaetsya.md](completed/limit-zero-v-chitke-opublikovannogo-otvergaetsya.md)
 
 - [x] **Grant id=16 (ESA_CLIENT_SECRET_KAZANSKAYA) — ACCEPT исполнен 09.10; env-шаг ждёт формы чтения значения (2026-10-04).** — закрыто 09.12 → [completed/grant-id-16-esa-client-secret-kazanskaya-accept.md](completed/grant-id-16-esa-client-secret-kazanskaya-accept.md)
 - [x] **Security-обновление по итогам аудита: `next` 16.3.5 → 16.4.1+, `sharp` → 0.35.5 (2026-11-06).** — закрыто 09.12 → [completed/security-obnovlenie-po-itogam-audita-next-16-3-5-16.md](completed/security-obnovlenie-po-itogam-audita-next-16-3-5-16.md)
